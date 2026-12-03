@@ -1,0 +1,49 @@
+schema: spec-driven
+
+context: |
+  Nuce is a native Rust reimplementation of VSCodium: same look, keybindings, commands,
+  settings and behavior, minimal resources, maximal speed. See CLAUDE.md for the crate map,
+  design rules and model roles; docs/plan-m1.md is the milestone roadmap.
+
+  Tech stack: Rust (Cargo workspace), wgpu, winit, cosmic-text + swash, taffy, accesskit,
+  ropey, onig (TextMate grammars). C/C++ only through dependencies. Platforms: Linux
+  (Wayland + X11, aarch64 + x86_64), macOS, Windows.
+
+  Capabilities (one spec each; these are the contract units, roughly one per crate):
+  text-buffer, syntax-highlighting, rendering, ui-framework, platform, commands,
+  keybindings, configuration, editor-view, workbench, assets, message-bus, performance.
+
+  Hard constraints:
+  - Performance budgets: app startup (excluding GPU driver init) < 60 ms everywhere, first frame < 150 ms on hardware GPUs; idle private memory (RssAnon) < 50 MB (empty workspace); total RSS is reported only.
+  - UI thread never blocks; viewport-only rendering; lazy loading of grammars/themes/fonts.
+  - VS Code command IDs and context keys are used verbatim.
+  - Out of scope for M1: extensions, webviews, terminal, workspace search, SCM, LSP.
+
+  Repo: https://github.com/perfecto25/NUCE (default branch master). License: MIT.
+  Conventions: Conventional Commits (squash-merge, PR title = commit), scopes are capability
+  names plus ci, deps, openspec, release. Releases via release-please, single workspace version.
+
+rules:
+  proposal:
+    - Name the capabilities touched using only the capability list in the project context.
+    - Include a Non-goals section.
+  specs:
+    - Every requirement uses SHALL or MUST and has at least one "#### Scenario:" in WHEN/THEN form.
+    - Requirements that mirror VS Code behavior cite the VS Code command ID, setting key or behavior they mirror.
+    - Performance budgets are written as requirements in the performance capability with measurable thresholds.
+    - Every scenario must be testable automatically; name the test kind (unit, golden, perf) if not obvious.
+  design:
+    - State new dependencies with justification (binary size, startup cost, license).
+    - Note which work runs on which thread.
+  tasks:
+    - Group tasks so each group is one implementer brief scoped to one crate where possible.
+    - 'Each group ends with a task to add tests carrying "// spec: <capability>/<requirement-slug>" for every scenario it covers.'
+
+operations:
+  apply:
+    guidance:
+      - Implementation is done by the implementer agent (Sonnet) per task group and reviewed by the reviewer agent (Opus); see .claude/skills/nuce-task/SKILL.md.
+      - Never edit spec deltas during apply; report contract problems back to the orchestrator.
+  archive:
+    guidance:
+      - Archive only after all checks pass and the user approved; archive is the final commit of the change.
