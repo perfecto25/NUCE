@@ -29,7 +29,6 @@ jobs:
 
   rust:
     name: rust (${{ matrix.os }})
-    if: ${{ hashFiles('Cargo.toml') != '' }}
     strategy:
       fail-fast: false
       matrix:
