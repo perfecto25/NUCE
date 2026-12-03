@@ -7,6 +7,7 @@ gate="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gate.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
+tb_stub_file=""
 
 # stub <adapter> <app runs> <first-frame runs> <rss_anon_kib> <cpu_ms>
 stub() {
@@ -28,6 +29,7 @@ run_gate() {
     : >"$tmp/summary.md"
     rc=0
     GITHUB_STEP_SUMMARY="$tmp/summary.md" PERF_GATE_STUB="$tmp/stub.env" \
+        PERF_GATE_TB_STUB="$tb_stub_file" PERF_GATE_TB_STUB_RC="${tb_stub_rc:-0}" \
         "$gate" >"$tmp/stdout" 2>"$tmp/stderr" || rc=$?
     summary="$(cat "$tmp/summary.md")"
     err="$(cat "$tmp/stderr")"
@@ -148,6 +150,64 @@ stub software "60 60 60" "120 130 140" "$GOOD_RSS" 10
 run_gate
 check "value equal to a strict budget fails with the >= wording" \
     "$(((rc == 1)) && contains "$err" "app_ms median 60 ms ≥ 60 ms budget" && echo 0 || echo 1)"
+
+# tb_stub <retained_ratio> <load_lf_ms> <type_max_us>: large-file benchmark output
+tb_stub() {
+    cat >"$tmp/tb.out" <<TB
+tb_load_lf_ms=$2
+tb_load_crlf_ms=110
+tb_type_median_us=2
+tb_type_max_us=$3
+tb_delete_left_median_us=2
+tb_delete_left_max_us=8
+tb_undo_median_us=1
+tb_undo_max_us=7
+tb_redo_median_us=1
+tb_redo_max_us=2
+tb_lines_median_us=19
+tb_retained_ratio=$1
+tb_peak_ratio=2.135
+tb_undo_growth_bytes=373672
+TB
+    tb_stub_file="$tmp/tb.out"
+}
+
+# spec: performance/large-file-budgets
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+tb_stub 1.135 109 11
+run_gate
+check "large-file: all values within budget pass and every one is listed with its budget" \
+    "$(((rc == 0)) && contains "$summary" "| tb_load_lf_ms | 109 ms | < 1000 ms |" \
+        && contains "$summary" "| tb_retained_ratio | 1.135 x file size | < 1.5 x file size |" \
+        && contains "$summary" "| tb_undo_growth_bytes |" && echo 0 || echo 1)"
+
+# spec: performance/large-file-budgets
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+tb_stub 1.62 1000 12000
+run_gate
+check "large-file: every exceeded budget fails the gate, is named, and all values are in the summary" \
+    "$(((rc == 1)) && contains "$err" "tb_retained_ratio 1.62 x file size > 1.5 x file size budget" \
+        && contains "$err" "tb_load_lf_ms 1000 ms ≥ 1000 ms budget" \
+        && contains "$err" "tb_type_max_us 12000 us > 10000 us budget" \
+        && contains "$summary" "| tb_peak_ratio | 2.135" && echo 0 || echo 1)"
+
+# spec: performance/large-file-budgets
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+tb_stub 1.135 109 11
+sed -i '/^tb_peak_ratio=/d' "$tmp/tb.out"
+run_gate
+check "large-file: a missing metric aborts the gate" \
+    "$(((rc == 2)) && contains "$err" "did not report tb_peak_ratio" && echo 0 || echo 1)"
+
+# spec: performance/large-file-budgets
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+tb_stub 1.135 109 11
+tb_stub_rc=101
+run_gate
+check "large-file: all values pass but the benchmark exited non-zero -> the gate fails" \
+    "$(((rc == 2)) && contains "$err" "large-file benchmark failed (exit status 101)" && echo 0 || echo 1)"
+tb_stub_rc=0
+tb_stub_file=""
 
 if ((failures)); then
     echo "$failures check(s) failed" >&2
