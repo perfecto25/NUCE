@@ -27,12 +27,17 @@ jobs:
       # release-please bumps [workspace.package].version but not Cargo.lock;
       # refresh the lockfile on the release PR branch so it builds with --locked.
       - name: Sync Cargo.lock on release PR
-        if: ${{ steps.rp.outputs.prs_created == 'true' }}
+        # Runs whenever a release PR was created or updated: release-please rewrites the
+        # branch on every push to master, dropping an earlier lockfile commit.
+        if: ${{ steps.rp.outputs.pr != '' }}
         env:
-          BRANCH: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          # Parsed in the shell: step env is evaluated even when the step is skipped, and
+          # fromJSON('') is a template error.
+          PR_JSON: ${{ steps.rp.outputs.pr }}
           PUSH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
+          BRANCH=$(jq -r .headBranchName <<<"$PR_JSON")
           git clone --depth 1 --branch "$BRANCH" \
             "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" repo
           cd repo
