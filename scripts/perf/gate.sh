@@ -8,13 +8,15 @@
 #    first_frame_ms, gpu_init_ms
 # 3. launch `nuce` (empty workspace), sample RssAnon/VmRSS/RssFile 5 s after the first frame and
 #    the CPU time used over the following 5 idle seconds
-# 4. Markdown table to stdout (and appended to $GITHUB_STEP_SUMMARY when set); non-zero exit on any enforced violation
+# 4. release run of the nuce-text large-file benchmark (name=value lines, tb_*)
+# 5. Markdown table to stdout (and appended to $GITHUB_STEP_SUMMARY when set); non-zero exit on any enforced violation
 #
 # Budgets (enforced unless noted):
 #   app_ms median            < 60 ms   everywhere
 #   first_frame_ms median    < 150 ms  only when adapter=hardware (reported otherwise)
 #   RssAnon                  < 50 MiB  (VmRSS, RssFile reported only)
 #   idle CPU over 5 s        < 50 ms
+#   large-file budgets       see TB_BUDGETS below (crates/nuce-text/tests/large_file.rs, ~10 s)
 #
 # Environment:
 #   DISPLAY / WAYLAND_DISPLAY  used as is; when neither is set a private Xvfb is started.
@@ -22,6 +24,11 @@
 #   PERF_GATE_BIN=<path>       self-test hook: use this binary (no build, no display setup).
 #   PERF_GATE_STUB=<file>      self-test hook (scripts/perf/test_gate.sh): skip build and runs and
 #                              read key=value measurements from <file> instead.
+#   PERF_GATE_TB_STUB_RC=<n>   exit status the stubbed benchmark pretends to have had (default 0).
+#   PERF_GATE_TB_STUB=<file>   self-test hook: read the large-file `name=value` lines from <file>
+#                              instead of running the benchmark. Without it the benchmark runs
+#                              (release) unless PERF_GATE_STUB or PERF_GATE_BIN is set, in which
+#                              case the large-file rows are omitted.
 set -euo pipefail
 
 readonly WARMUP=3
@@ -186,6 +193,42 @@ else
     nuce_pid=""
 fi
 
+# ------------------------------------------------------------------- large-file benchmark
+
+# name:budget:unit (all strict "<"), in report order
+readonly TB_BUDGETS=(
+    "tb_load_lf_ms:1000:ms"
+    "tb_load_crlf_ms:1000:ms"
+    "tb_type_median_us:1000:us"
+    "tb_type_max_us:10000:us"
+    "tb_delete_left_median_us:1000:us"
+    "tb_delete_left_max_us:10000:us"
+    "tb_undo_median_us:1000:us"
+    "tb_undo_max_us:10000:us"
+    "tb_redo_median_us:1000:us"
+    "tb_redo_max_us:10000:us"
+    "tb_lines_median_us:500:us"
+    "tb_retained_ratio:1.5:x file size"
+    "tb_peak_ratio:2.5:x file size"
+    "tb_undo_growth_bytes:1048576:bytes"
+)
+tb_out=""
+tb_rc=0
+if [[ -n "${PERF_GATE_TB_STUB:-}" ]]; then
+    tb_out="$(cat "$PERF_GATE_TB_STUB")"
+    tb_rc="${PERF_GATE_TB_STUB_RC:-0}"
+    echo "stubbed benchmark exit status $tb_rc" >"$tmp/tb.err"
+elif [[ -z "${PERF_GATE_STUB:-}" && -z "${PERF_GATE_BIN:-}" ]]; then
+    # Budget violations are judged below from the printed values; a non-zero exit status with no
+    # violation (a panic or failed sanity assert) fails the gate too.
+    (cd "$root" && cargo test --release --locked -p nuce-text --test large_file -- \
+        --ignored --nocapture --test-threads=1) >"$tmp/tb.out" 2>"$tmp/tb.err" || tb_rc=$?
+    tb_out="$(grep -oE 'tb_[a-z_]+=[0-9.]+' "$tmp/tb.out" || true)"  # the first one follows "test name ... " on its line
+    [[ -n "$tb_out" ]] || die "large-file benchmark produced no metrics: $(tail -n 20 "$tmp/tb.err")"
+fi
+
+tb_value() { sed -n "s/^$1=\\([0-9.]*\\)\$/\\1/p" <<<"$tb_out" | tail -n1; }
+
 app_ms="$(median "${app_runs[@]}")"
 first_frame_ms="$(median "${ff_runs[@]}")"
 gpu_init_ms="$(median "${gpu_runs[@]}")"
@@ -223,6 +266,24 @@ v_anon=$((rss_anon_kib >= BUDGET_RSS_ANON_KIB))
 v_cpu=$((cpu_ms >= BUDGET_CPU_MS))
 ((v_cpu)) && violations+=("idle CPU ${cpu_ms} ms $(cmp "$cpu_ms" "$BUDGET_CPU_MS") ${BUDGET_CPU_MS} ms budget (over ${IDLE_SECS} s)")
 
+tb_names=() tb_values=() tb_limits=() tb_units=() tb_verdicts=()
+if [[ -n "$tb_out" ]]; then
+    for entry in "${TB_BUDGETS[@]}"; do
+        IFS=: read -r name limit unit <<<"$entry"
+        value="$(tb_value "$name")"
+        [[ -n "$value" ]] || die "large-file benchmark did not report $name"
+        over="$(awk -v v="$value" -v b="$limit" 'BEGIN { print (v + 0 >= b + 0) ? 1 : 0 }')"
+        tb_names+=("$name") tb_values+=("$value") tb_limits+=("$limit") tb_units+=("$unit") tb_verdicts+=("$over")
+        if ((over)); then
+            rel="$(awk -v v="$value" -v b="$limit" 'BEGIN { print (v + 0 > b + 0) ? ">" : "≥" }')"
+            violations+=("$name ${value} ${unit} ${rel} ${limit} ${unit} budget")
+        fi
+    done
+    if ((tb_rc != 0)) && ! printf '%s\n' "${violations[@]}" | grep -q '^tb_'; then
+        die "large-file benchmark failed (exit status $tb_rc): $(tail -n 20 "$tmp/tb.err")"
+    fi
+fi
+
 report() {
     echo "## Nuce performance gate"
     echo
@@ -237,6 +298,9 @@ report() {
     echo "| VmRSS | $(kib_to_mib "$vm_rss_kib") MiB | - | no (report only) | reported |"
     echo "| RssFile | $(kib_to_mib "$rss_file_kib") MiB | - | no (report only) | reported |"
     echo "| idle CPU (${IDLE_SECS} s) | ${cpu_ms} ms | < ${BUDGET_CPU_MS} ms | yes | $(verdict "$v_cpu") |"
+    for i in "${!tb_names[@]}"; do
+        echo "| ${tb_names[i]} | ${tb_values[i]} ${tb_units[i]} | < ${tb_limits[i]} ${tb_units[i]} | yes | $(verdict "${tb_verdicts[i]}") |"
+    done
     echo
     echo "app_ms runs: ${app_runs[*]}  "
     echo "first_frame_ms runs: ${ff_runs[*]}"

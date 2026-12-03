@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nuce-platform", "crates/nuce-render", "apps/nuce"]
+members = ["crates/nuce-platform", "crates/nuce-render", "crates/nuce-text", "apps/nuce"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,8 @@ cosmic-text = { version = "0.19", default-features = false, features = ["std", "
 png = "0.18"
 raw-window-handle = "0.6"
 lexopt = "0.3"
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+unicode-segmentation = "1"
 libloading = "0.8"
 core-text = "22"
 windows = "0.62"
