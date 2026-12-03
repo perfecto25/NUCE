@@ -1005,7 +1005,7 @@ dependencies = [
 
 [[package]]
 name = "nuce"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "libc",
  "nuce-platform",
@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "nuce-platform"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "lexopt",
  "winit",
@@ -1023,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "nuce-render"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "core-text",
