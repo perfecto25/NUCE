@@ -1,0 +1,6 @@
+/target
+**/*.rs.bk
+*.pdb
+.claude/settings.local.json
+.DS_Store
+**/tests/golden/output/
