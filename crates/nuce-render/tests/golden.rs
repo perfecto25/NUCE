@@ -18,25 +18,32 @@ const TOLERANCE: u8 = 2;
 const MAX_BAD_FRACTION: f64 = 0.001;
 
 fn compare(name: &str, actual: &Image) {
+    // Goldens are Linux/lavapipe-only: elsewhere the comparison runs but is non-blocking (the
+    // result is printed, never asserted).
+    let blocking = common::GOLDENS_COMPARABLE;
     let path = common::golden_dir()
         .join("expected")
         .join(format!("{name}.png"));
-    if std::env::var_os("NUCE_UPDATE_GOLDENS").is_some_and(|v| v == "1") {
+    if blocking && std::env::var_os("NUCE_UPDATE_GOLDENS").is_some_and(|v| v == "1") {
         common::write_png(&path, actual);
         eprintln!("updated golden {}", path.display());
         return;
     }
-    assert!(
-        path.exists(),
-        "missing golden {}; run with NUCE_UPDATE_GOLDENS=1 to create it",
-        path.display()
-    );
+    if !path.exists() {
+        assert!(
+            !blocking,
+            "missing golden {}; run with NUCE_UPDATE_GOLDENS=1 to create it",
+            path.display()
+        );
+        eprintln!("non-blocking golden {name}: missing {}", path.display());
+        return;
+    }
     let expected = common::read_png(&path);
-    assert_eq!(
-        (actual.width, actual.height),
-        (expected.width, expected.height),
-        "{name}: size differs from golden"
-    );
+    if (actual.width, actual.height) != (expected.width, expected.height) {
+        assert!(!blocking, "{name}: size differs from golden");
+        eprintln!("non-blocking golden {name}: size differs from golden");
+        return;
+    }
     let bad = actual
         .pixels()
         .zip(expected.pixels())
@@ -48,6 +55,19 @@ fn compare(name: &str, actual: &Image) {
         .count();
     #[allow(clippy::cast_precision_loss)] // pixel counts are small
     let fraction = bad as f64 / f64::from(actual.width * actual.height);
+    if !blocking {
+        let verdict = if fraction > MAX_BAD_FRACTION {
+            "DIFFERS"
+        } else {
+            "matches"
+        };
+        eprintln!(
+            "non-blocking golden {name}: {verdict} ({bad} pixels, {:.3}%, tolerance +-{TOLERANCE}) \
+             on a non-lavapipe adapter",
+            fraction * 100.0
+        );
+        return;
+    }
     if fraction > MAX_BAD_FRACTION {
         let out = common::golden_dir().join("output");
         common::write_png(&out.join(format!("{name}.png")), actual);

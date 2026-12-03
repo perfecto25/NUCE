@@ -21,8 +21,8 @@ jobs:
     name: openspec validate
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npx -y "@fission-ai/openspec@${OPENSPEC_VERSION}" validate --all --strict --no-interactive
@@ -35,7 +35,7 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install toolchain
         shell: bash
         run: rustup show active-toolchain || rustup toolchain install
@@ -53,11 +53,11 @@ jobs:
         run: scripts/perf/test_gate.sh
       - name: test (Linux, headless X11 + lavapipe)
         if: runner.os == 'Linux'
-        run: xvfb-run -a cargo test --workspace --locked
+        run: xvfb-run -a cargo test --workspace --locked --no-fail-fast
       - name: test
         if: runner.os != 'Linux'
         # Golden tests are blocking on Linux/lavapipe only (see design of add-workspace-and-renderer).
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
   # Which paths changed. A paths filter inside the workflow (rather than `on.pull_request.paths`)
   # keeps the workflow running on every PR, so the required `perf-gate` check below always
@@ -71,7 +71,7 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -94,7 +94,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2

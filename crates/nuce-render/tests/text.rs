@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use nuce_render::{
-    Color, FontConfig, FontLoader, FontSource, Fonts, GpuOptions, Rect, Renderer, RendererOptions,
-    Scene, SystemFallback, TextStyle, codicon,
+    Color, FontConfig, FontLoader, FontSource, Fonts, Rect, Scene, SystemFallback, TextStyle,
+    codicon,
 };
 
 fn fonts(config: FontConfig) -> Fonts {
@@ -95,18 +95,13 @@ fn system_fallback_is_discovered_lazily_on_first_missing_glyph() {
 fn discovery_wakes_the_app_and_the_next_frame_draws_the_fallback() {
     let wakes = Arc::new(AtomicUsize::new(0));
     let counter = wakes.clone();
-    let options = RendererOptions {
-        gpu: GpuOptions {
-            force_software: true,
-        },
-        waker: Some(Arc::new(move || {
-            counter.fetch_add(1, Ordering::SeqCst);
-        })),
-    };
+    let on_wake: nuce_render::Waker = Arc::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
     let _gpu = common::gpu_lock();
-    let loader = FontLoader::spawn(sans_only_with_fake_system());
-    let Ok(mut r) = Renderer::new_offscreen(loader, options) else {
-        eprintln!("skipping: no graphics adapter");
+    let Some(mut r) =
+        common::offscreen_software_or_default(sans_only_with_fake_system(), Some(on_wake))
+    else {
         return;
     };
     let mut scene = Scene::new(Color::hex(0x1F1F1F));
@@ -148,15 +143,7 @@ fn codicon_mapping_and_font_are_bundled() {
 #[test]
 fn startup_timings_are_exposed() {
     let _gpu = common::gpu_lock();
-    let loader = FontLoader::spawn(common::golden_fonts());
-    let options = RendererOptions {
-        gpu: GpuOptions {
-            force_software: true,
-        },
-        waker: None,
-    };
-    let Ok(mut r) = Renderer::new_offscreen(loader, options) else {
-        eprintln!("skipping: no graphics adapter");
+    let Some(mut r) = common::offscreen_software_or_default(common::golden_fonts(), None) else {
         return;
     };
     assert!(r.timings().gpu.gpu_init > Duration::ZERO);

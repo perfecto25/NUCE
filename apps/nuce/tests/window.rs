@@ -126,15 +126,16 @@ impl Nuce {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_nuce"));
         cmd.args(args)
             .env("NUCE_TEST_REPORT", "1")
-            // Xvfb has no DRI3, so a hardware GPU could not present there anyway (and its
-            // driver prints probing noise to stderr): the private server always uses the
-            // software adapter, as Linux CI does.
-            .env("NUCE_TEST_FORCE_SOFTWARE", "1")
             .envs(envs.iter().copied())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // Linux only: Xvfb has no DRI3, so a hardware GPU could not present there anyway (and
+        // its driver prints probing noise to stderr): the private server always uses the
+        // software adapter, as Linux CI does. macOS (Metal has no software adapter) and Windows
+        // use the default adapter.
         #[cfg(target_os = "linux")]
-        cmd.env("DISPLAY", &server.display)
+        cmd.env("NUCE_TEST_FORCE_SOFTWARE", "1")
+            .env("DISPLAY", &server.display)
             .env_remove("WAYLAND_DISPLAY") // force the X11 backend
             .env_remove("XAUTHORITY");
         let mut child = cmd.spawn().expect("spawn nuce");
@@ -180,7 +181,36 @@ impl Nuce {
         Some(me)
     }
 
-    fn wait_line(&self, prefix: &str) -> String {
+    /// Everything known about the child, for failure messages: exit status (if it exited),
+    /// the report/stdout lines seen so far and, once it has exited, its full stderr.
+    fn diagnostics(&mut self) -> String {
+        // Give the reader threads a moment to deliver what the child printed before dying.
+        thread::sleep(Duration::from_millis(200));
+        while let Ok(l) = self.lines.try_recv() {
+            self.log.borrow_mut().push(l);
+        }
+        let status = match self.child.try_wait() {
+            Ok(Some(s)) => format!("exited: {s}"),
+            Ok(None) => "still running".to_owned(),
+            Err(e) => format!("status unavailable: {e}"),
+        };
+        let exited = matches!(self.child.try_wait(), Ok(Some(_)));
+        if !exited {
+            // Stderr only ends at exit; kill so it can be read in full.
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        let stderr = self
+            .stderr
+            .take()
+            .map_or_else(String::new, |h| h.join().unwrap_or_default());
+        format!(
+            "child {status}\nstdout lines so far: {:#?}\nstderr:\n{stderr}",
+            self.log.borrow()
+        )
+    }
+
+    fn wait_line(&mut self, prefix: &str) -> String {
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -191,7 +221,10 @@ impl Nuce {
                         return l;
                     }
                 }
-                Err(e) => panic!("waiting for a `{prefix}` line: {e}"),
+                Err(e) => {
+                    let d = self.diagnostics();
+                    panic!("waiting for a `{prefix}` line: {e}\n{d}");
+                }
             }
         }
     }
@@ -219,10 +252,13 @@ impl Nuce {
     /// Wait until no `frame ` line has appeared for a second (startup activity such as the
     /// lazy font discovery redraw has finished).
     #[cfg(target_os = "linux")]
-    fn settle(&self) {
+    fn settle(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(30);
         while self.count_lines("frame ", Duration::from_secs(1)) > 0 {
-            assert!(Instant::now() < deadline, "frames never settled");
+            if Instant::now() >= deadline {
+                let d = self.diagnostics();
+                panic!("frames never settled\n{d}");
+            }
         }
         // Startup is the first frame plus at most a resize/scale event or two; in particular no
         // deferred font-discovery redraw.
@@ -243,10 +279,10 @@ impl Nuce {
             if let Some(s) = me.child.try_wait().unwrap() {
                 break s;
             }
-            assert!(
-                start.elapsed() <= limit,
-                "nuce did not exit within {limit:?}"
-            );
+            if start.elapsed() > limit {
+                let d = me.diagnostics();
+                panic!("nuce did not exit within {limit:?}\n{d}");
+            }
             thread::sleep(Duration::from_millis(5));
         };
         let stderr = me.stderr.take().unwrap().join().unwrap();
@@ -267,10 +303,10 @@ impl Nuce {
             if let Some(s) = self.child.try_wait().unwrap() {
                 break s;
             }
-            assert!(
-                start.elapsed() <= limit,
-                "nuce did not exit within {limit:?}"
-            );
+            if start.elapsed() > limit {
+                let d = self.diagnostics();
+                panic!("nuce did not exit within {limit:?}\n{d}");
+            }
             thread::sleep(Duration::from_millis(5));
         };
         let elapsed = start.elapsed();
@@ -312,7 +348,7 @@ fn window_is_shown_with_default_inner_size() {
 #[test]
 fn measure_startup_prints_four_lines_and_exits_zero() {
     // Report hook off, so stdout holds only the measurement output.
-    let Some(n) = Nuce::launch_env(&["--measure-startup"], &[("NUCE_TEST_REPORT", "0")], false)
+    let Some(mut n) = Nuce::launch_env(&["--measure-startup"], &[("NUCE_TEST_REPORT", "0")], false)
     else {
         return;
     };
@@ -354,7 +390,9 @@ fn measure_startup_prints_four_lines_and_exits_zero() {
         get("first_frame_ms=") - get("gpu_init_ms="),
         "{lines:?}"
     );
-    // The harness forces the software adapter.
+    // On Linux the harness forces the software adapter (private Xvfb); elsewhere either kind
+    // is acceptable (the regex checks above already cover the format).
+    #[cfg(target_os = "linux")]
     assert!(lines.contains(&"adapter=software".to_owned()), "{lines:?}");
 }
 
@@ -408,17 +446,16 @@ mod linux {
         }
 
         /// The child's window, retrying for a short bounded time.
-        fn window(&self) -> Window {
+        fn window(&mut self) -> Window {
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 if let Some(&w) = self.windows().first() {
                     return w;
                 }
-                assert!(
-                    Instant::now() < deadline,
-                    "no window for pid {}",
-                    self.child.id()
-                );
+                if Instant::now() >= deadline {
+                    let d = self.diagnostics();
+                    panic!("no window for pid {}\n{d}", self.child.id());
+                }
                 thread::sleep(Duration::from_millis(10));
             }
         }
@@ -446,7 +483,7 @@ mod linux {
             (u32::from(g.width), u32::from(g.height))
         }
 
-        fn wait_viewable(&self, w: Window) {
+        fn wait_viewable(&mut self, w: Window) {
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 let state = self
@@ -459,7 +496,10 @@ mod linux {
                 if state == MapState::VIEWABLE {
                     return;
                 }
-                assert!(Instant::now() < deadline, "window never became viewable");
+                if Instant::now() >= deadline {
+                    let d = self.diagnostics();
+                    panic!("window never became viewable\n{d}");
+                }
                 thread::sleep(Duration::from_millis(10));
             }
         }
@@ -482,7 +522,9 @@ mod linux {
     // spec: platform/native-main-window
     #[test]
     fn window_opens_with_default_geometry() {
-        let Some(n) = Nuce::launch(&[]) else { return };
+        let Some(mut n) = Nuce::launch(&[]) else {
+            return;
+        };
         let w = n.window();
         assert_eq!(n.title(w), "Nuce");
         assert_eq!(n.size(w), (physical(1200, n.scale), physical(800, n.scale)));
@@ -498,7 +540,9 @@ mod linux {
     fn minimum_size_is_declared_to_the_window_manager() {
         // Xvfb has no window manager, so enforcement itself cannot be observed here; on X11 the
         // minimum is enforced by the WM from WM_NORMAL_HINTS, which is what is asserted.
-        let Some(n) = Nuce::launch(&[]) else { return };
+        let Some(mut n) = Nuce::launch(&[]) else {
+            return;
+        };
         let w = n.window();
         let p =
             n.x.get_property(
@@ -529,7 +573,7 @@ mod linux {
         let base = std::env::temp_dir().join(format!("nuce-it-{}", std::process::id()));
         let dir = base.join("demo");
         std::fs::create_dir_all(&dir).unwrap();
-        let result = Nuce::launch(&[dir.to_str().unwrap()]).map(|n| {
+        let result = Nuce::launch(&[dir.to_str().unwrap()]).map(|mut n| {
             let w = n.window();
             let title = n.title(w);
             n.close(w);
@@ -547,7 +591,7 @@ mod linux {
     // spec: platform/window-title-reflects-opened-folder
     #[test]
     fn nonexistent_path_warns_on_stderr_and_opens_default_title() {
-        let Some(n) = Nuce::launch(&["/does/not/exist"]) else {
+        let Some(mut n) = Nuce::launch(&["/does/not/exist"]) else {
             return;
         };
         let w = n.window();
@@ -561,7 +605,9 @@ mod linux {
     // spec: platform/clean-shutdown
     #[test]
     fn close_request_exits_zero_quickly_with_empty_stderr() {
-        let Some(n) = Nuce::launch(&[]) else { return };
+        let Some(mut n) = Nuce::launch(&[]) else {
+            return;
+        };
         let w = n.window();
         n.close(w);
         let (code, stderr, elapsed) = n.finish(Duration::from_secs(5));
@@ -573,7 +619,9 @@ mod linux {
     // spec: platform/resize-keeps-content-correct
     #[test]
     fn resize_requests_redraw_at_new_size() {
-        let Some(n) = Nuce::launch(&[]) else { return };
+        let Some(mut n) = Nuce::launch(&[]) else {
+            return;
+        };
         let w = n.window();
         let (pw, ph) = (physical(900, n.scale), physical(600, n.scale));
         n.x.configure_window(w, &ConfigureWindowAux::new().width(pw).height(ph))
@@ -589,7 +637,9 @@ mod linux {
     // spec: platform/resize-keeps-content-correct
     #[test]
     fn next_presented_frame_matches_new_surface_size() {
-        let Some(n) = Nuce::launch(&[]) else { return };
+        let Some(mut n) = Nuce::launch(&[]) else {
+            return;
+        };
         n.settle();
         let w = n.window();
         let (pw, ph) = (physical(900, n.scale), physical(600, n.scale));
@@ -607,18 +657,21 @@ mod linux {
     // spec: rendering/on-demand-redraw
     #[test]
     fn idle_window_renders_no_frames() {
-        let Some(n) = Nuce::launch(&[]) else { return };
+        let Some(mut n) = Nuce::launch(&[]) else {
+            return;
+        };
         n.settle();
         let frames = n.count_lines("frame ", Duration::from_secs(2));
         assert_eq!(frames, 0, "frames rendered while idle");
-        n.close(n.window());
+        let w = n.window();
+        n.close(w);
         let _ = n.finish(Duration::from_secs(5));
     }
 
     // spec: rendering/gpu-fallback
     #[test]
     fn software_adapter_opens_and_renders() {
-        let Some(n) = Nuce::launch_env(&[], &[("NUCE_TEST_FORCE_SOFTWARE", "1")], true) else {
+        let Some(mut n) = Nuce::launch_env(&[], &[("NUCE_TEST_FORCE_SOFTWARE", "1")], true) else {
             return;
         };
         let log = n.log.borrow().clone();
@@ -643,7 +696,8 @@ mod linux {
     fn startup_resolves_default_fonts_without_a_full_scan() {
         // With the platform lookup forced to fail the bundled Droid Sans Mono is used and no
         // system enumeration happens before (or after) the first frame.
-        let Some(n) = Nuce::launch_env(&[], &[("NUCE_TEST_FONT_LOOKUP_FAIL", "1")], true) else {
+        let Some(mut n) = Nuce::launch_env(&[], &[("NUCE_TEST_FONT_LOOKUP_FAIL", "1")], true)
+        else {
             return;
         };
         n.settle();
@@ -655,7 +709,8 @@ mod linux {
         assert!(fonts.contains("monospace=Bundled"), "{fonts}");
         assert!(fonts.contains("ui=Bundled"), "{fonts}");
         assert!(fonts.contains("full_enumeration=false"), "{fonts}");
-        n.close(n.window());
+        let w = n.window();
+        n.close(w);
         let _ = n.finish(Duration::from_secs(5));
     }
 

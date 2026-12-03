@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nuce_render::{
-    BUNDLED_DEFAULT_FAMILY, Color, ENV_FORCE_LOOKUP_FAILURE, FontConfig, FontLoader, FontOrigin,
-    GpuOptions, Renderer, RendererOptions, Scene, TextStyle,
+    BUNDLED_DEFAULT_FAMILY, Color, ENV_FORCE_LOOKUP_FAILURE, FontConfig, FontOrigin, Renderer,
+    Scene, TextStyle,
 };
 
 fn run_child(inner: &str, envs: &[(&str, &str)]) {
@@ -25,7 +25,8 @@ fn run_child(inner: &str, envs: &[(&str, &str)]) {
         .unwrap();
     assert!(
         out.status.success(),
-        "{}\n{}",
+        "child test `{inner}` failed ({})\nstdout:\n{}\nstderr:\n{}",
+        out.status,
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
@@ -147,17 +148,11 @@ fn bundled_inner() {
     let wakes = Arc::new(AtomicUsize::new(0));
     let counter = wakes.clone();
     let _gpu = common::gpu_lock();
-    let options = RendererOptions {
-        gpu: GpuOptions {
-            force_software: true,
-        },
-        waker: Some(Arc::new(move || {
-            counter.fetch_add(1, Ordering::SeqCst);
-        })),
-    };
-    let Ok(mut r) = Renderer::new_offscreen(FontLoader::spawn(FontConfig::default()), options)
+    let on_wake: nuce_render::Waker = Arc::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    let Some(mut r) = common::offscreen_software_or_default(FontConfig::default(), Some(on_wake))
     else {
-        eprintln!("skipping: no graphics adapter");
         return;
     };
     // The very first frame already contains the text.

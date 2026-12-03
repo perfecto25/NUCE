@@ -99,16 +99,30 @@ pub fn renderer(config: FontConfig) -> Option<Held> {
 }
 
 fn renderer_unlocked(config: FontConfig) -> Option<Renderer> {
+    offscreen_software_or_default(config, None)
+}
+
+/// An offscreen renderer preferring the software adapter, else the default one (macOS has no
+/// software adapter; Windows has WARP). The caller must hold [`gpu_lock`]. `None` means no
+/// adapter at all (skipped; a failure when `CI` is set).
+pub fn offscreen_software_or_default(
+    config: FontConfig,
+    waker: Option<nuce_render::Waker>,
+) -> Option<Renderer> {
     let software = RendererOptions {
         gpu: GpuOptions {
             force_software: true,
         },
-        waker: None,
+        waker: waker.clone(),
     };
     match Renderer::new_offscreen(FontLoader::spawn(config.clone()), software) {
         Ok(r) => Some(r),
         Err(RenderError::NoAdapter) => {
-            match Renderer::new_offscreen(FontLoader::spawn(config), RendererOptions::default()) {
+            let default = RendererOptions {
+                gpu: GpuOptions::default(),
+                waker,
+            };
+            match Renderer::new_offscreen(FontLoader::spawn(config), default) {
                 Ok(r) => Some(r),
                 Err(RenderError::NoAdapter) => {
                     assert!(
@@ -125,9 +139,18 @@ fn renderer_unlocked(config: FontConfig) -> Option<Renderer> {
     }
 }
 
-/// Like [`renderer`] but requires a software adapter (goldens are generated under lavapipe).
+/// Whether pixel comparison against the committed goldens is meaningful here. The goldens are
+/// generated under Mesa lavapipe, so they are only compared on Linux.
+pub const GOLDENS_COMPARABLE: bool = cfg!(target_os = "linux");
+
+/// Like [`renderer`] but, on Linux, requires a software adapter (goldens are generated under
+/// lavapipe). On macOS and Windows goldens are not compared (see [`GOLDENS_COMPARABLE`]), so the
+/// non-comparison assertions run on whatever adapter [`renderer`] finds (WARP if present).
 pub fn software_renderer(config: FontConfig) -> Option<Held> {
     let r = renderer(config)?;
+    if !GOLDENS_COMPARABLE {
+        return Some(r);
+    }
     if r.adapter_kind() == nuce_render::AdapterKind::Software {
         Some(r)
     } else {

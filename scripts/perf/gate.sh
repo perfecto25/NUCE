@@ -8,7 +8,7 @@
 #    first_frame_ms, gpu_init_ms
 # 3. launch `nuce` (empty workspace), sample RssAnon/VmRSS/RssFile 5 s after the first frame and
 #    the CPU time used over the following 5 idle seconds
-# 4. Markdown table to $GITHUB_STEP_SUMMARY (or stdout); non-zero exit on any enforced violation
+# 4. Markdown table to stdout (and appended to $GITHUB_STEP_SUMMARY when set); non-zero exit on any enforced violation
 #
 # Budgets (enforced unless noted):
 #   app_ms median            < 60 ms   everywhere
@@ -249,7 +249,8 @@ report() {
 }
 
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    report >>"$GITHUB_STEP_SUMMARY"
+    # Also to stdout so the values appear in the job log.
+    report | tee -a "$GITHUB_STEP_SUMMARY"
 else
     report
 fi

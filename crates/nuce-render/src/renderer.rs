@@ -208,23 +208,6 @@ impl Growable {
     }
 }
 
-/// Hands the window's display handle to wgpu (needed by some backends, e.g. GL on Wayland).
-struct DisplaySource<W>(Arc<W>);
-
-impl<W> std::fmt::Debug for DisplaySource<W> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("DisplaySource")
-    }
-}
-
-impl<W: HasDisplayHandle> HasDisplayHandle for DisplaySource<W> {
-    fn display_handle(
-        &self,
-    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
-        self.0.display_handle()
-    }
-}
-
 /// Bind groups, rebuilt only when an atlas texture was replaced (grown).
 struct BindGroups {
     quad: wgpu::BindGroup,
@@ -344,15 +327,16 @@ impl Renderer {
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
+        // Outside the timed section: opening the private X connection is not GPU init.
+        let target = crate::xconn::Target::new(window);
         let (init, gpu_init) = timed(|| -> Result<_, RenderError> {
             let (gpu, surface) = Gpu::create(options.gpu, |backends| {
-                let mut desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
-                    DisplaySource(window.clone()),
-                ));
+                let mut desc =
+                    wgpu::InstanceDescriptor::new_with_display_handle(Box::new(target.clone()));
                 desc.backends = backends;
                 let instance = wgpu::Instance::new(desc);
                 let surface = instance
-                    .create_surface(window.clone())
+                    .create_surface(target.clone())
                     .map_err(|e| RenderError::Surface(e.to_string()))?;
                 Ok((instance, Some(surface)))
             })?;
@@ -375,14 +359,14 @@ impl Renderer {
             config.view_formats.clone_from(&choice.view_formats);
             config.present_mode = wgpu::PresentMode::Fifo;
             surface.configure(&gpu.device, &config);
-            let window = window.clone();
+            let target = target.clone();
             let state = SurfaceState {
                 surface,
                 config,
                 view_format: choice.view_formats.first().copied(),
                 recreate: Box::new(move |instance| {
                     instance
-                        .create_surface(window.clone())
+                        .create_surface(target.clone())
                         .map_err(|e| RenderError::Surface(e.to_string()))
                 }),
             };

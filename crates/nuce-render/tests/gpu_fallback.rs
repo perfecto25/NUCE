@@ -28,7 +28,8 @@ fn run_with_env(inner: &str, var: &str) {
         .unwrap();
     assert!(
         out.status.success(),
-        "{}\n{}",
+        "child test `{inner}` failed ({})\nstdout:\n{}\nstderr:\n{}",
+        out.status,
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
@@ -76,11 +77,14 @@ fn software_inner() {
             assert_eq!(img.pixel(3, 3), [0x1F, 0x1F, 0x1F, 255]);
         }
         Err(RenderError::NoAdapter) => {
+            // Platform limitation: macOS (Metal) has no software adapter at all, so the
+            // fallback scenario cannot be exercised there. Linux (lavapipe) and Windows (WARP)
+            // CI must provide one.
             assert!(
-                std::env::var_os("CI").is_none(),
+                cfg!(target_os = "macos") || std::env::var_os("CI").is_none(),
                 "CI must provide a software adapter"
             );
-            eprintln!("skipping: no software adapter on this machine");
+            eprintln!("skipping: no software adapter on this machine/platform");
         }
         Err(e) => panic!("{e}"),
     }

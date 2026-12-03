@@ -1,16 +1,24 @@
 //! The main window and its event loop.
 //!
 //! The window is created hidden and shown right after the first [`App::on_redraw`] returns
-//! [`FramePresented::Presented`], so the user normally never sees an unpainted window. Redraws
-//! happen on demand only; the loop uses `ControlFlow::Wait` and never polls. The triggers are:
+//! [`FramePresented::Presented`], so the user normally never sees an unpainted window. The first
+//! frame is driven directly by the platform right after the window is created (and after
+//! [`App::on_window_created`]), not through `RedrawRequested`: some platforms (Windows) never
+//! deliver a redraw event to a window that was never shown. Later redraws happen on demand only;
+//! the loop uses `ControlFlow::Wait` and never polls. The triggers are:
 //!
-//! * the initial redraw requested when the window is created;
+//! * the direct first frame when the window is created, with up to [`MAX_CONSECUTIVE_SKIPS`]
+//!   immediate retries while the app returns [`FramePresented::Skipped`]. These retries run
+//!   synchronously on the UI thread while the window is still hidden, so at startup they can
+//!   block it for up to roughly `MAX_CONSECUTIVE_SKIPS + 1` times the app's per-frame acquire
+//!   timeout;
 //! * a resize;
 //! * a scale-factor change;
 //! * a [`Waker::wake`] from any thread (for example a worker that finished loading);
 //! * `Occluded(false)`, the window becoming visible again;
 //! * a bounded retry (at most [`MAX_CONSECUTIVE_SKIPS`] in a row) after the app returned
-//!   [`FramePresented::Skipped`] while the window was still hidden.
+//!   [`FramePresented::Skipped`] from a `RedrawRequested` frame while the window was still
+//!   hidden. Since the first frame is driven synchronously this branch is only defensive.
 //!
 //! Trade-off: when an app cannot paint because the window is occluded (macOS Metal reports
 //! that for a still-hidden window) it returns `Presented` anyway so the window is shown; that
@@ -46,8 +54,8 @@ pub enum FramePresented {
     /// A frame for the given size/scale was presented (or there is nothing to present yet).
     Presented,
     /// Nothing was presented right now but a retry is expected to work. While the window is
-    /// still hidden the platform retries immediately, at most [`MAX_CONSECUTIVE_SKIPS`] times in
-    /// a row; after that it shows the window anyway and waits for the next event (resize,
+    /// still hidden the platform retries immediately (synchronously for the first frame), at
+    /// most [`MAX_CONSECUTIVE_SKIPS`] times in a row; after that it shows the window anyway and waits for the next event (resize,
     /// wake-up, visibility change) instead of spinning.
     Skipped,
 }
@@ -105,11 +113,15 @@ pub trait App {
     /// The window was resized or its scale factor changed. `size` is the physical inner size.
     fn on_resized(&mut self, _size: PhysicalSize<u32>, _scale_factor: f64) {}
 
-    /// Redraw at the given physical inner size and scale factor, and present.
+    /// Redraw at the given physical inner size and scale factor, and present. The first call
+    /// is made by the platform directly after [`App::on_window_created`]; later ones come from
+    /// redraw events.
     ///
     /// Returning [`FramePresented::Skipped`] while the window is still hidden makes the
-    /// platform request another redraw immediately, so an app that is not ready yet should
-    /// return `Skipped` only briefly (it is not a way to idle).
+    /// platform call this again immediately (synchronously for the first frame, so it can block
+    /// the still-hidden UI thread; via a redraw request otherwise), up to
+    /// [`MAX_CONSECUTIVE_SKIPS`] times in a row. An app that is not ready yet should return
+    /// `Skipped` only briefly (it is not a way to idle).
     fn on_redraw(&mut self, size: PhysicalSize<u32>, scale_factor: f64) -> FramePresented;
 
     /// Polled after every [`App::on_redraw`]. Returning `true` ends the event loop cleanly (the
@@ -159,9 +171,11 @@ struct Handler<A: App> {
 }
 
 impl<A: App> Handler<A> {
-    fn redraw(&mut self, event_loop: &ActiveEventLoop) {
+    /// Run one frame. Returns whether the caller should immediately run another one (the app
+    /// skipped while the window is still hidden and the retry cap is not reached).
+    fn redraw(&mut self, event_loop: &ActiveEventLoop) -> bool {
         let Some(window) = self.window.clone() else {
-            return;
+            return false;
         };
         let size = window.inner_size();
         let scale = window.scale_factor();
@@ -171,10 +185,10 @@ impl<A: App> Handler<A> {
         }
         if self.app.exit_requested() {
             event_loop.exit();
-            return;
+            return false;
         }
         if self.shown {
-            return;
+            return false;
         }
         if result == FramePresented::Presented {
             self.backoff.reset();
@@ -189,7 +203,7 @@ impl<A: App> Handler<A> {
         } else if self.backoff.skipped() {
             // Retry right away so the window is not left hidden, but only a bounded number of
             // times in a row.
-            window.request_redraw();
+            return true;
         } else {
             // Cap reached: stop spinning and show the window anyway; it is painted by the next
             // redraw trigger (resize, wake-up, visibility change).
@@ -202,6 +216,13 @@ impl<A: App> Handler<A> {
                 );
             }
         }
+        false
+    }
+
+    /// The first frame, driven synchronously (not via `RedrawRequested`, which a never-shown
+    /// window may not receive), including the bounded skip retries.
+    fn first_frame(&mut self, event_loop: &ActiveEventLoop) {
+        while self.redraw(event_loop) {}
     }
 }
 
@@ -226,8 +247,8 @@ impl<A: App> ApplicationHandler<UserEvent> for Handler<A> {
             Ok(window) => {
                 let window = Arc::new(window);
                 self.app.on_window_created(&window);
-                window.request_redraw();
                 self.window = Some(window);
+                self.first_frame(event_loop);
             }
             Err(e) => {
                 eprintln!("nuce: failed to create window: {e}");
@@ -258,7 +279,13 @@ impl<A: App> ApplicationHandler<UserEvent> for Handler<A> {
                     window.request_redraw();
                 }
             }
-            WindowEvent::RedrawRequested => self.redraw(event_loop),
+            WindowEvent::RedrawRequested => {
+                if self.redraw(event_loop)
+                    && let Some(window) = &self.window
+                {
+                    window.request_redraw();
+                }
+            }
             _ => {}
         }
     }

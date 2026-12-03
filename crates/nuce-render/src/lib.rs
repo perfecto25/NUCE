@@ -11,6 +11,7 @@ mod lookup;
 mod renderer;
 mod scene;
 mod surface;
+mod xconn;
 
 pub use error::RenderError;
 pub use fonts::{
