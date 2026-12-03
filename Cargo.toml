@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/nuce-platform", "crates/nuce-render", "apps/nuce"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/perfecto25/NUCE"
+rust-version = "1.98.1"
+
+[workspace.dependencies]
+bytemuck = "1"
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+png = "0.18"
+raw-window-handle = "0.6"
+lexopt = "0.3"
+libloading = "0.8"
+core-text = "22"
+windows = "0.62"
+pollster = "1.0"
+wgpu = "30.0"
+winit = "0.30"
+x11rb = "0.13"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = 3

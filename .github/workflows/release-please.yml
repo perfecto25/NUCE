@@ -1,0 +1,96 @@
+name: release-please
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-24.04
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v4
+        with:
+          # PAT so the release PR triggers CI; falls back to GITHUB_TOKEN.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          target-branch: master
+
+      # release-please bumps [workspace.package].version but not Cargo.lock;
+      # refresh the lockfile on the release PR branch so it builds with --locked.
+      - name: Sync Cargo.lock on release PR
+        if: ${{ steps.rp.outputs.prs_created == 'true' }}
+        env:
+          BRANCH: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          PUSH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          git clone --depth 1 --branch "$BRANCH" \
+            "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" repo
+          cd repo
+          if [ ! -f Cargo.lock ]; then echo "No Cargo.lock yet; skipping"; exit 0; fi
+          rustup show active-toolchain || rustup toolchain install
+          cargo update --workspace
+          if git diff --quiet Cargo.lock; then echo "Cargo.lock already in sync"; exit 0; fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): sync Cargo.lock"
+          git push origin "HEAD:$BRANCH"
+
+  build-release-binaries:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     target: x86_64-unknown-linux-gnu,  ext: tar.gz }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, ext: tar.gz }
+          - { os: macos-latest,     target: aarch64-apple-darwin,      ext: tar.gz }
+          - { os: macos-latest,     target: x86_64-apple-darwin,       ext: tar.gz }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    ext: zip }
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+      - name: Install toolchain
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked -p nuce --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          name="nuce-${TAG}-${{ matrix.target }}"
+          mkdir "$name"
+          bin="target/${{ matrix.target }}/release/nuce"
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          cp "$bin" LICENSE* NOTICE* README* CHANGELOG.md "$name"/ 2>/dev/null || cp "$bin" "$name"/
+          if [ "${{ matrix.ext }}" = "zip" ]; then
+            7z a "$name.zip" "$name" >/dev/null
+          else
+            tar czf "$name.tar.gz" "$name"
+          fi
+          echo "ASSET=$name.${{ matrix.ext }}" >> "$GITHUB_ENV"
+      - name: Upload to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG" "$ASSET" --clobber

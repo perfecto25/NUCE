@@ -1,0 +1,14 @@
+[package]
+name = "nuce-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lexopt.workspace = true
+winit.workspace = true
+
+[lints]
+workspace = true

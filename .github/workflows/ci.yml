@@ -1,0 +1,112 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  OPENSPEC_VERSION: 1.13.2
+
+jobs:
+  openspec:
+    name: openspec validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npx -y "@fission-ai/openspec@${OPENSPEC_VERSION}" validate --all --strict --no-interactive
+
+  rust:
+    name: rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux GPU/display deps (Xvfb + Mesa lavapipe)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0
+      - name: fmt
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: perf gate self-test (stubbed measurements)
+        if: runner.os == 'Linux'
+        run: scripts/perf/test_gate.sh
+      - name: test (Linux, headless X11 + lavapipe)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a cargo test --workspace --locked --no-fail-fast
+      - name: test
+        if: runner.os != 'Linux'
+        # Golden tests are blocking on Linux/lavapipe only (see design of add-workspace-and-renderer).
+        run: cargo test --workspace --locked --no-fail-fast
+
+  # Which paths changed. A paths filter inside the workflow (rather than `on.pull_request.paths`)
+  # keeps the workflow running on every PR, so the required `perf-gate` check below always
+  # reports a status (skipped counts as passing) instead of staying pending forever.
+  changes:
+    name: detect rust changes
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            rust:
+              - '**/*.rs'
+              - '**/Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'scripts/perf/**'
+              - '.github/workflows/ci.yml'
+
+  # Performance gate (openspec: performance). Reference environment: ubuntu-24.04 x86_64,
+  # Xvfb, Mesa lavapipe (software adapter, so only the software-adapter budgets are enforced).
+  perf-gate:
+    name: perf-gate
+    needs: changes
+    # Pushes to master always run it; PRs only when Rust/Cargo files changed.
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.rust == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Deps (Xvfb + Mesa lavapipe + fontconfig)
+        run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libfontconfig1 libxkbcommon-x11-0
+      - name: Record Mesa version
+        run: |
+          {
+            echo "Mesa (not pinned, recorded): $(dpkg-query -W mesa-vulkan-drivers)"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Perf gate
+        env:
+          PERF_GATE_SOFTWARE: "1"
+        run: scripts/perf/gate.sh

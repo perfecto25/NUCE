@@ -1,0 +1,46 @@
+Nuce third-party notices
+========================
+
+Nuce itself is MIT licensed (see LICENSE). It bundles or vendors the following third-party
+assets.
+
+Codicons (bundled in the binary)
+--------------------------------
+- Files: crates/nuce-render/assets/codicon.ttf, crates/nuce-render/assets/codicon.csv
+- Source: the `@vscode/codicons` npm package, version 0.0.46-24
+  (https://github.com/microsoft/vscode-codicons)
+- Copyright (c) Microsoft Corporation
+- License: Creative Commons Attribution 4.0 International (CC-BY-4.0); full text in
+  crates/nuce-render/assets/codicon-LICENSE.txt. The icon font is used unmodified.
+  (The package's code is MIT licensed; Nuce uses only the font and the name/code-point table.)
+
+Droid Sans Mono (bundled in the binary)
+---------------------------------------
+- File: crates/nuce-render/assets/DroidSansMono.ttf (embedded with include_bytes!). It is the
+  last-resort default font, used when no default family can be found on the system.
+- Source: Android Open Source Project, platform/frameworks/base, data/fonts/DroidSansMono.ttf
+  (tag android-4.4_r1). Digitized data copyright (c) 2007 Google Corporation.
+- License: Apache License 2.0; full text in
+  crates/nuce-render/assets/DroidSansMono-LICENSE-Apache-2.0.txt.
+- A test copies it into a temporary directory as a fixture; the repository holds one copy.
+
+Golden-test fonts (test data only, not shipped in release binaries)
+--------------------------------------------------------------------
+Vendored under crates/nuce-render/tests/golden/fonts/ so that golden images never depend on
+the fonts installed on a machine. Each file is a glyph subset (made with fontTools `pyftsubset`)
+of the upstream font; the Arabic font was first instanced at its default weight (wght=400).
+
+- NotoSans-Regular-subset.ttf, NotoSansMono-Regular-subset.ttf
+  Noto Sans / Noto Sans Mono, Copyright 2022 The Noto Project Authors
+  (https://github.com/notofonts/latin-greek-cyrillic). SIL Open Font License 1.1.
+- extra/NotoSansArabic-Regular-subset.ttf
+  Noto Sans Arabic, Copyright 2022 The Noto Project Authors
+  (https://github.com/notofonts/arabic). SIL Open Font License 1.1.
+- extra/NotoColorEmoji-subset.ttf
+  Noto Color Emoji, Copyright 2022 Google Inc. (noto-emoji 20240827). SIL Open Font License 1.1.
+- extra/DroidSansFallback-subset.ttf
+  Droid Sans Fallback, Digitized data copyright Google Corporation (c) 2006.
+  Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+
+License texts: crates/nuce-render/tests/golden/fonts/OFL-1.1.txt (SIL Open Font License 1.1,
+https://openfontlicense.org) and crates/nuce-render/tests/golden/fonts/LICENSE-Apache-2.0.txt.
