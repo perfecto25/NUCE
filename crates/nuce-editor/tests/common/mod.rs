@@ -27,10 +27,13 @@ pub fn fonts() -> Fonts {
     FontLoader::spawn(font_config()).join(None)
 }
 
-/// Default options with the editor font pinned to the bundled font.
+/// Default options with the editor font pinned to the bundled font, at the non-macOS metrics
+/// (font size 14, line height 19) so geometry never depends on the platform defaults.
 pub fn options() -> EditorOptions {
     EditorOptions {
         font_family: vec![BUNDLED_DEFAULT_FAMILY.to_owned()],
+        font_size: 14.0,
+        line_height: 19.0,
         ..EditorOptions::default()
     }
 }
