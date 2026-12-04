@@ -9,7 +9,11 @@
 # 3. launch `nuce` (empty workspace), sample RssAnon/VmRSS/RssFile 5 s after the first frame and
 #    the CPU time used over the following 5 idle seconds
 # 4. release run of the nuce-text large-file benchmark (name=value lines, tb_*)
-# 5. Markdown table to stdout (and appended to $GITHUB_STEP_SUMMARY when set); non-zero exit on any enforced violation
+# 5. release run of the nuce-editor benchmark on the 100 MB reference file (name=value lines, ep_*)
+# 6. 3 warm-up + 10 measured runs of `nuce --measure-startup <100 MB reference file>`
+# 7. focused idle with a small file (NUCE_TEST_ASSUME_FOCUS=1): CPU time over 5 s and the frames
+#    presented in those 5 s (blink only); unfocused idle: frames presented in 2 s
+# 8. Markdown table to stdout (and appended to $GITHUB_STEP_SUMMARY when set); non-zero exit on any enforced violation
 #
 # Budgets (enforced unless noted):
 #   app_ms median            < 60 ms   everywhere
@@ -17,6 +21,10 @@
 #   RssAnon                  < 50 MiB  (VmRSS, RssFile reported only)
 #   idle CPU over 5 s        < 50 ms
 #   large-file budgets       see TB_BUDGETS below (crates/nuce-text/tests/large_file.rs, ~10 s)
+#   editor budgets           see EP_BUDGETS below (crates/nuce-editor/tests/editor_perf.rs)
+#   app_ms, 100 MB file arg  < 60 ms median (same method as the empty-workspace startup)
+#   focused idle CPU         < 250 ms over 5 s (small file, blink only)
+#   focused idle frames      <= 11 in 5 s (blink only); unfocused idle frames: 0 in 2 s
 #
 # Environment:
 #   DISPLAY / WAYLAND_DISPLAY  used as is; when neither is set a private Xvfb is started.
@@ -29,6 +37,10 @@
 #                              instead of running the benchmark. Without it the benchmark runs
 #                              (release) unless PERF_GATE_STUB or PERF_GATE_BIN is set, in which
 #                              case the large-file rows are omitted.
+#   PERF_GATE_EP_STUB=<file>   like PERF_GATE_TB_STUB for the editor benchmark (`ep_*` lines);
+#   PERF_GATE_EP_STUB_RC=<n>   its pretended exit status (default 0).
+#   (PERF_GATE_STUB files also provide large_app_ms_runs, focus_cpu_ms, blink_frames and
+#   unfocused_frames.)
 set -euo pipefail
 
 readonly WARMUP=3
@@ -38,17 +50,27 @@ readonly BUDGET_FIRST_FRAME_MS=150
 readonly BUDGET_RSS_ANON_KIB=$((50 * 1024))
 readonly BUDGET_CPU_MS=50
 readonly IDLE_SECS=5
+readonly UNFOCUSED_SECS=2
+readonly SETTLE_SECS=1
+readonly BUDGET_LARGE_APP_MS=60
+readonly BUDGET_FOCUS_CPU_MS=250
+readonly BUDGET_BLINK_FRAMES=11
+readonly BUDGET_UNFOCUSED_FRAMES=0
+readonly LARGE_FILE_BYTES=$((100 * 1024 * 1024))
 readonly RUN_GAP_SECS=0.7
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 tmp="$(mktemp -d)"
 nuce_pid=""
 xvfb_pid=""
+large_dir=""
 
 cleanup() {
     [[ -n "$nuce_pid" ]] && kill "$nuce_pid" 2>/dev/null || true
     [[ -n "$xvfb_pid" ]] && kill "$xvfb_pid" 2>/dev/null || true
     rm -rf "$tmp"
+    [[ -n "$large_dir" ]] && rm -rf "$large_dir"
+    return 0
 }
 trap cleanup EXIT
 
@@ -100,6 +122,18 @@ cpu_ticks() { # utime + stime of <pid>, in clock ticks
     awk '{ print $12 + $13 }' <<<"$rest"
 }
 
+frame_count() { grep -c '^frame n=' "$tmp/nuce.out" || true; }
+
+wait_shown() {
+    local i
+    for ((i = 0; i < 300; i++)); do
+        grep -q '^shown ' "$tmp/nuce.out" 2>/dev/null && break
+        kill -0 "$nuce_pid" 2>/dev/null || die "nuce exited early: $(cat "$tmp/nuce.err")"
+        sleep 0.1
+    done
+    grep -q '^shown ' "$tmp/nuce.out" || die "nuce never showed its window"
+}
+
 alive() { # <what>: the idle process must still be running
     kill -0 "$nuce_pid" 2>/dev/null || die "nuce exited during idle (before $1): $(cat "$tmp/nuce.err")"
 }
@@ -129,6 +163,10 @@ if [[ -n "${PERF_GATE_STUB:-}" ]]; then
     # shellcheck disable=SC2154
     read -ra gpu_runs <<<"$gpu_init_ms_runs"
     font_init_ms=${font_init_ms:-n/a}
+    # shellcheck disable=SC2154
+    read -ra large_app_runs <<<"$large_app_ms_runs"
+    # shellcheck disable=SC2154 # focus_cpu_ms, blink_frames, unfocused_frames come from the stub
+    : "$focus_cpu_ms" "$blink_frames" "$unfocused_frames"
 else
     if [[ -n "${PERF_GATE_BIN:-}" ]]; then
         : # self-test: fake binary, no display needed
@@ -191,7 +229,71 @@ else
     kill "$nuce_pid" 2>/dev/null || true
     wait "$nuce_pid" 2>/dev/null || true
     nuce_pid=""
+
+    # ---- 100 MB file argument: the same startup method, the file must not delay the first frame.
+    # The file lives under target/ (never the RAM-backed system temp dir).
+    large_dir="$root/target/perf-gate-$$"
+    large="$large_dir/reference.txt"
+    mkdir -p "$large_dir"
+    # The reference file of nuce-text's large_file benchmark: 79 printable ASCII characters per
+    # line (rotated per line, so only 95 distinct lines) plus LF, 100 MiB in total.
+    awk -v n=$((LARGE_FILE_BYTES / 80)) 'BEGIN {
+        for (c = 32; c <= 126; c++) a = a sprintf("%c", c)
+        for (r = 0; r < 95; r++) {
+            s = ""
+            for (j = 0; j < 79; j++) s = s substr(a, (r + j * 7) % 95 + 1, 1)
+            l[r] = s
+        }
+        for (i = 0; i < n; i++) print l[i % 95]
+    }' >"$large"
+    [[ "$(wc -c <"$large")" -eq "$LARGE_FILE_BYTES" ]] || die "generated reference file has the wrong size"
+    large_app_runs=()
+    for ((i = 0; i < WARMUP + RUNS; i++)); do
+        sleep "$RUN_GAP_SECS"
+        out="$(timeout 60 "$bin" --measure-startup "$large")" || die "nuce --measure-startup <large file> failed or timed out (run $i)"
+        ((i < WARMUP)) && continue
+        validate_run "$out" "large file run $i"
+        large_app_runs+=("$(sed -n 's/^app_ms=\([0-9]*\)$/\1/p' <<<"$out")")
+    done
+    rm -rf "$large_dir"
+    large_dir=""
+
+    # ---- focused idle (small file, focus assumed): CPU over 5 s and frames presented in them
+    small="$tmp/small.txt"
+    printf 'hello nuce\nsecond line\n' >"$small"
+    NUCE_TEST_ASSUME_FOCUS=1 NUCE_TEST_REPORT=1 "$bin" "$small" >"$tmp/nuce.out" 2>"$tmp/nuce.err" &
+    nuce_pid=$!
+    wait_shown
+    sleep "$SETTLE_SECS"
+    alive "focused idle sample start"
+    frames0="$(frame_count)"
+    ticks0="$(cpu_ticks "$nuce_pid")"
+    sleep "$IDLE_SECS"
+    alive "focused idle sample"
+    ticks1="$(cpu_ticks "$nuce_pid")"
+    frames1="$(frame_count)"
+    focus_cpu_ms=$(((ticks1 - ticks0) * 1000 / clk_tck))
+    blink_frames=$((frames1 - frames0))
+    kill "$nuce_pid" 2>/dev/null || true
+    wait "$nuce_pid" 2>/dev/null || true
+    nuce_pid=""
+
+    # ---- unfocused idle: no frames at all
+    NUCE_TEST_ASSUME_FOCUS=0 NUCE_TEST_REPORT=1 "$bin" "$small" >"$tmp/nuce.out" 2>"$tmp/nuce.err" &
+    nuce_pid=$!
+    wait_shown
+    sleep "$SETTLE_SECS"
+    alive "unfocused idle sample start"
+    frames0="$(frame_count)"
+    sleep "$UNFOCUSED_SECS"
+    alive "unfocused idle sample"
+    unfocused_frames=$(($(frame_count) - frames0))
+    kill "$nuce_pid" 2>/dev/null || true
+    wait "$nuce_pid" 2>/dev/null || true
+    nuce_pid=""
 fi
+
+((blink_frames > 0)) || die "focused idle run reported 0 frames: frame reporting or the cursor blink is broken"
 
 # ------------------------------------------------------------------- large-file benchmark
 
@@ -212,8 +314,23 @@ readonly TB_BUDGETS=(
     "tb_peak_ratio:2.5:x file size"
     "tb_undo_growth_bytes:1048576:bytes"
 )
+# editor benchmark (crates/nuce-editor/tests/editor_perf.rs), same format
+readonly EP_BUDGETS=(
+    "ep_jump_wrap_off_median_us:4000:us"
+    "ep_jump_wrap_off_max_us:16000:us"
+    "ep_jump_wrap_on_median_us:4000:us"
+    "ep_jump_wrap_on_max_us:16000:us"
+    "ep_type_median_us:4000:us"
+    "ep_type_max_us:16000:us"
+    "ep_wrap_1200_ms:3000:ms"
+    "ep_wrap_1200_max_call_us:16000:us"
+    "ep_wrap_600_ms:6000:ms"
+    "ep_wrap_600_max_call_us:16000:us"
+)
 tb_out=""
 tb_rc=0
+ep_out=""
+ep_rc=0
 if [[ -n "${PERF_GATE_TB_STUB:-}" ]]; then
     tb_out="$(cat "$PERF_GATE_TB_STUB")"
     tb_rc="${PERF_GATE_TB_STUB_RC:-0}"
@@ -226,9 +343,20 @@ elif [[ -z "${PERF_GATE_STUB:-}" && -z "${PERF_GATE_BIN:-}" ]]; then
     tb_out="$(grep -oE 'tb_[a-z_]+=[0-9.]+' "$tmp/tb.out" || true)"  # the first one follows "test name ... " on its line
     [[ -n "$tb_out" ]] || die "large-file benchmark produced no metrics: $(tail -n 20 "$tmp/tb.err")"
 fi
+if [[ -n "${PERF_GATE_EP_STUB:-}" ]]; then
+    ep_out="$(cat "$PERF_GATE_EP_STUB")"
+    ep_rc="${PERF_GATE_EP_STUB_RC:-0}"
+    echo "stubbed benchmark exit status $ep_rc" >"$tmp/ep.err"
+elif [[ -z "${PERF_GATE_STUB:-}" && -z "${PERF_GATE_BIN:-}" ]]; then
+    (cd "$root" && cargo test --release --locked -p nuce-editor --test editor_perf -- \
+        --ignored --nocapture --test-threads=1) >"$tmp/ep.out" 2>"$tmp/ep.err" || ep_rc=$?
+    ep_out="$(grep -oE 'ep_[a-z0-9_]+=[0-9.]+' "$tmp/ep.out" || true)"
+    [[ -n "$ep_out" ]] || die "editor benchmark produced no metrics: $(tail -n 20 "$tmp/ep.err")"
+fi
 
 tb_value() { sed -n "s/^$1=\\([0-9.]*\\)\$/\\1/p" <<<"$tb_out" | tail -n1; }
 
+large_app_ms="$(median "${large_app_runs[@]}")"
 app_ms="$(median "${app_runs[@]}")"
 first_frame_ms="$(median "${ff_runs[@]}")"
 gpu_init_ms="$(median "${gpu_runs[@]}")"
@@ -266,7 +394,20 @@ v_anon=$((rss_anon_kib >= BUDGET_RSS_ANON_KIB))
 v_cpu=$((cpu_ms >= BUDGET_CPU_MS))
 ((v_cpu)) && violations+=("idle CPU ${cpu_ms} ms $(cmp "$cpu_ms" "$BUDGET_CPU_MS") ${BUDGET_CPU_MS} ms budget (over ${IDLE_SECS} s)")
 
+v_large=$((large_app_ms >= BUDGET_LARGE_APP_MS))
+((v_large)) && violations+=("app_ms median with a 100 MB file ${large_app_ms} ms $(cmp "$large_app_ms" "$BUDGET_LARGE_APP_MS") ${BUDGET_LARGE_APP_MS} ms budget")
+
+v_fcpu=$((focus_cpu_ms >= BUDGET_FOCUS_CPU_MS))
+((v_fcpu)) && violations+=("focused idle CPU ${focus_cpu_ms} ms $(cmp "$focus_cpu_ms" "$BUDGET_FOCUS_CPU_MS") ${BUDGET_FOCUS_CPU_MS} ms budget (over ${IDLE_SECS} s)")
+
+v_blink=$((blink_frames > BUDGET_BLINK_FRAMES))
+((v_blink)) && violations+=("focused idle frames ${blink_frames} > ${BUDGET_BLINK_FRAMES} frames budget (over ${IDLE_SECS} s)")
+
+v_unf=$((unfocused_frames > BUDGET_UNFOCUSED_FRAMES))
+((v_unf)) && violations+=("unfocused idle frames ${unfocused_frames} > ${BUDGET_UNFOCUSED_FRAMES} frames budget (over ${UNFOCUSED_SECS} s)")
+
 tb_names=() tb_values=() tb_limits=() tb_units=() tb_verdicts=()
+ep_value() { sed -n "s/^$1=\\([0-9.]*\\)\$/\\1/p" <<<"$ep_out" | tail -n1; }
 if [[ -n "$tb_out" ]]; then
     for entry in "${TB_BUDGETS[@]}"; do
         IFS=: read -r name limit unit <<<"$entry"
@@ -281,6 +422,22 @@ if [[ -n "$tb_out" ]]; then
     done
     if ((tb_rc != 0)) && ! printf '%s\n' "${violations[@]}" | grep -q '^tb_'; then
         die "large-file benchmark failed (exit status $tb_rc): $(tail -n 20 "$tmp/tb.err")"
+    fi
+fi
+if [[ -n "$ep_out" ]]; then
+    for entry in "${EP_BUDGETS[@]}"; do
+        IFS=: read -r name limit unit <<<"$entry"
+        value="$(ep_value "$name")"
+        [[ -n "$value" ]] || die "editor benchmark did not report $name"
+        over="$(awk -v v="$value" -v b="$limit" 'BEGIN { print (v + 0 >= b + 0) ? 1 : 0 }')"
+        tb_names+=("$name") tb_values+=("$value") tb_limits+=("$limit") tb_units+=("$unit") tb_verdicts+=("$over")
+        if ((over)); then
+            rel="$(awk -v v="$value" -v b="$limit" 'BEGIN { print (v + 0 > b + 0) ? ">" : "≥" }')"
+            violations+=("$name ${value} ${unit} ${rel} ${limit} ${unit} budget")
+        fi
+    done
+    if ((ep_rc != 0)) && ! printf '%s\n' "${violations[@]}" | grep -q '^ep_'; then
+        die "editor benchmark failed (exit status $ep_rc): $(tail -n 20 "$tmp/ep.err")"
     fi
 fi
 
@@ -298,12 +455,17 @@ report() {
     echo "| VmRSS | $(kib_to_mib "$vm_rss_kib") MiB | - | no (report only) | reported |"
     echo "| RssFile | $(kib_to_mib "$rss_file_kib") MiB | - | no (report only) | reported |"
     echo "| idle CPU (${IDLE_SECS} s) | ${cpu_ms} ms | < ${BUDGET_CPU_MS} ms | yes | $(verdict "$v_cpu") |"
+    echo "| app_ms with a 100 MB file argument (median of ${#large_app_runs[@]}) | ${large_app_ms} ms | < ${BUDGET_LARGE_APP_MS} ms | yes | $(verdict "$v_large") |"
+    echo "| focused idle CPU, small file (${IDLE_SECS} s) | ${focus_cpu_ms} ms | < ${BUDGET_FOCUS_CPU_MS} ms | yes | $(verdict "$v_fcpu") |"
+    echo "| focused idle frames (blink only, ${IDLE_SECS} s) | ${blink_frames} | <= ${BUDGET_BLINK_FRAMES} | yes | $(verdict "$v_blink") |"
+    echo "| unfocused idle frames (${UNFOCUSED_SECS} s) | ${unfocused_frames} | ${BUDGET_UNFOCUSED_FRAMES} | yes | $(verdict "$v_unf") |"
     for i in "${!tb_names[@]}"; do
         echo "| ${tb_names[i]} | ${tb_values[i]} ${tb_units[i]} | < ${tb_limits[i]} ${tb_units[i]} | yes | $(verdict "${tb_verdicts[i]}") |"
     done
     echo
     echo "app_ms runs: ${app_runs[*]}  "
-    echo "first_frame_ms runs: ${ff_runs[*]}"
+    echo "first_frame_ms runs: ${ff_runs[*]}  "
+    echo "app_ms runs (100 MB file): ${large_app_runs[*]}"
     if ((${#violations[@]})); then
         echo
         echo "**Budget violations**"

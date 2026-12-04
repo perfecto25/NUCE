@@ -778,3 +778,56 @@ fn randomized_edit_undo_redo_matches_string_model() {
         random_run(seed);
     }
 }
+
+#[test]
+fn line_edits_follow_typing_paste_and_undo() {
+    let mut d = doc("ab\ncd\nef");
+    cursors(&mut d, &[(1, 1)]);
+    d.type_text("x");
+    assert_eq!(
+        d.take_line_edits(),
+        [LineEdit {
+            start_line: 1,
+            old_line_count: 1,
+            new_line_count: 1
+        }]
+    );
+    assert!(d.take_line_edits().is_empty());
+    d.type_text("\n");
+    assert_eq!(
+        d.take_line_edits(),
+        [LineEdit {
+            start_line: 1,
+            old_line_count: 1,
+            new_line_count: 2
+        }]
+    );
+    assert!(d.undo());
+    assert_eq!(d.take_line_edits().len(), 1);
+    // undo of a group made of two edit batches is one spanning change
+    d.type_text("y");
+    d.type_text("z");
+    let _ = d.take_line_edits();
+    assert!(d.undo());
+    let edits = d.take_line_edits();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(d.text(), "ab\ncxd\nef");
+    // two cursors, edits ascending in post-earlier coordinates
+    cursors(&mut d, &[(0, 0), (2, 0)]);
+    d.type_text("\n");
+    assert_eq!(
+        d.take_line_edits(),
+        [
+            LineEdit {
+                start_line: 0,
+                old_line_count: 1,
+                new_line_count: 2
+            },
+            LineEdit {
+                start_line: 3,
+                old_line_count: 1,
+                new_line_count: 2
+            },
+        ]
+    );
+}

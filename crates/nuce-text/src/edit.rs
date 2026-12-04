@@ -7,6 +7,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::buffer::TextBuffer;
+use crate::changes::{self, ChangeLog, LineEdit};
 use crate::clipboard::{self, ClipboardData};
 use crate::codec::Eol;
 use crate::io::{LoadedDocument, Snapshot};
@@ -188,6 +189,7 @@ pub struct Document {
     version_id: u64,
     alt_version_id: u64,
     saved_alt_version_id: u64,
+    changes: ChangeLog,
 }
 
 impl Document {
@@ -204,6 +206,7 @@ impl Document {
             version_id: 1,
             alt_version_id: 1,
             saved_alt_version_id: 1,
+            changes: ChangeLog::default(),
         }
     }
 
@@ -309,6 +312,29 @@ impl Document {
         self.stop_group();
     }
 
+    /// `TextBuffer::apply_edits`, recording the changed lines for `take_line_edits`.
+    fn apply_recorded(
+        &mut self,
+        edits: &[(Range, String)],
+    ) -> Result<Vec<(Range, String)>, crate::buffer::EditError> {
+        let before = self.buffer.line_count();
+        let line_edits = changes::batch_line_edits(&self.buffer, edits);
+        let inverse = self.buffer.apply_edits(edits)?;
+        self.changes
+            .record(before, self.buffer.line_count(), line_edits);
+        Ok(inverse)
+    }
+
+    /// The line changes made by edits, undo and redo since the last call, for views that cache
+    /// per-line data. The entries are ascending and never touch the same line, and each start
+    /// line is in the coordinates after the earlier entries (so they can be applied in order).
+    /// When several separate edit batches ran (undoing a typing group), the result is one
+    /// change spanning from the first to the last touched line.
+    pub fn take_line_edits(&mut self) -> Vec<LineEdit> {
+        let n = self.buffer.line_count();
+        self.changes.take(n)
+    }
+
     fn stop_group(&mut self) {
         self.open = false;
     }
@@ -352,7 +378,7 @@ impl Document {
             let r = Range::ordered(edits[i].0.start, edits[i].0.end);
             (self.buffer.offset_at(r.start), self.buffer.offset_at(r.end))
         });
-        let Ok(sorted_inverse) = self.buffer.apply_edits(edits) else {
+        let Ok(sorted_inverse) = self.apply_recorded(edits) else {
             return false;
         };
         let mut slots: Vec<Option<(Range, String)>> = vec![None; edits.len()];
@@ -602,8 +628,7 @@ impl Document {
         for op in group.ops.iter().rev() {
             match op {
                 Op::Edits { inverse, .. } => {
-                    self.buffer
-                        .apply_edits(inverse)
+                    self.apply_recorded(inverse)
                         .expect("inverse edits are valid");
                 }
                 Op::Eol { from, .. } => self.buffer.set_eol(*from),
@@ -625,8 +650,7 @@ impl Document {
         for op in &group.ops {
             match op {
                 Op::Edits { forward, .. } => {
-                    self.buffer
-                        .apply_edits(forward)
+                    self.apply_recorded(forward)
                         .expect("forward edits are valid");
                 }
                 Op::Eol { to, .. } => self.buffer.set_eol(*to),

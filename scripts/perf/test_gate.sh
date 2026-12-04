@@ -8,6 +8,12 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
 tb_stub_file=""
+ep_stub_file=""
+# defaults of the editor-view measurements; cases override them before calling stub
+large_runs="40 41 42"
+f_cpu=50
+blink=10
+unf=0
 
 # stub <adapter> <app runs> <first-frame runs> <rss_anon_kib> <cpu_ms>
 stub() {
@@ -21,6 +27,10 @@ vm_rss_kib=90000
 rss_file_kib=50000
 cpu_ms=$5
 font_init_ms=9.9
+large_app_ms_runs="$large_runs"
+focus_cpu_ms=$f_cpu
+blink_frames=$blink
+unfocused_frames=$unf
 STUB
 }
 
@@ -30,6 +40,7 @@ run_gate() {
     rc=0
     GITHUB_STEP_SUMMARY="$tmp/summary.md" PERF_GATE_STUB="$tmp/stub.env" \
         PERF_GATE_TB_STUB="$tb_stub_file" PERF_GATE_TB_STUB_RC="${tb_stub_rc:-0}" \
+        PERF_GATE_EP_STUB="$ep_stub_file" PERF_GATE_EP_STUB_RC="${ep_stub_rc:-0}" \
         "$gate" >"$tmp/stdout" 2>"$tmp/stderr" || rc=$?
     summary="$(cat "$tmp/summary.md")"
     err="$(cat "$tmp/stderr")"
@@ -208,6 +219,141 @@ check "large-file: all values pass but the benchmark exited non-zero -> the gate
     "$(((rc == 2)) && contains "$err" "large-file benchmark failed (exit status 101)" && echo 0 || echo 1)"
 tb_stub_rc=0
 tb_stub_file=""
+
+# ep_stub <jump_off_median_us> <wrap_1200_ms> <wrap_600_max_call_us>: editor benchmark output
+ep_stub() {
+    cat >"$tmp/ep.out" <<EP
+ep_lines=1310721
+ep_jump_wrap_off_median_us=$1
+ep_jump_wrap_off_max_us=876
+ep_jump_wrap_on_median_us=592
+ep_jump_wrap_on_max_us=3865
+ep_type_median_us=112
+ep_type_max_us=299
+ep_wrap_1200_ms=$2
+ep_wrap_1200_max_call_us=4524
+ep_wrap_600_ms=2981
+ep_wrap_600_max_call_us=$3
+EP
+    ep_stub_file="$tmp/ep.out"
+}
+
+# spec: performance/editor-frame-preparation-budget
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+ep_stub 339 439 7156
+run_gate
+check "editor benchmark: values within budget pass and each is listed with its budget" \
+    "$(((rc == 0)) && contains "$summary" "| ep_jump_wrap_off_median_us | 339 us | < 4000 us |" \
+        && contains "$summary" "| ep_wrap_600_ms | 2981 ms | < 6000 ms |" \
+        && contains "$summary" "| ep_type_max_us |" && echo 0 || echo 1)"
+
+# spec: performance/editor-frame-preparation-budget
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+ep_stub 4000 439 7156
+run_gate
+check "editor benchmark: a jump median of 4000 us fails with the >= wording" \
+    "$(((rc == 1)) && contains "$err" "ep_jump_wrap_off_median_us 4000 us ≥ 4000 us budget" && echo 0 || echo 1)"
+
+# spec: performance/word-wrap-on-large-files
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+ep_stub 339 3500 17000
+run_gate
+check "editor benchmark: slow wrapping and a 17 ms call both fail and are named" \
+    "$(((rc == 1)) && contains "$err" "ep_wrap_1200_ms 3500 ms > 3000 ms budget" \
+        && contains "$err" "ep_wrap_600_max_call_us 17000 us > 16000 us budget" && echo 0 || echo 1)"
+
+# spec: performance/word-wrap-on-large-files
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+ep_stub 339 439 7156
+sed -i '/^ep_wrap_600_ms=/d' "$tmp/ep.out"
+run_gate
+check "editor benchmark: a missing metric aborts the gate" \
+    "$(((rc == 2)) && contains "$err" "did not report ep_wrap_600_ms" && echo 0 || echo 1)"
+
+# spec: performance/word-wrap-on-large-files
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+ep_stub 339 439 7156
+ep_stub_rc=101
+run_gate
+check "editor benchmark: values pass but the benchmark exited non-zero -> the gate fails" \
+    "$(((rc == 2)) && contains "$err" "editor benchmark failed (exit status 101)" && echo 0 || echo 1)"
+ep_stub_rc=0
+ep_stub_file=""
+
+# spec: performance/startup-with-a-large-file-argument
+large_runs="40 41 42"
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "large file startup: median 41 ms passes and is in the table" \
+    "$(((rc == 0)) && contains "$summary" "| app_ms with a 100 MB file argument (median of 3) | 41 ms | < 60 ms |" && echo 0 || echo 1)"
+
+# spec: performance/startup-with-a-large-file-argument
+large_runs="70 75 80"
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "large file startup: median 75 ms fails and reports the measured median" \
+    "$(((rc == 1)) && contains "$err" "app_ms median with a 100 MB file 75 ms > 60 ms budget" && echo 0 || echo 1)"
+
+# spec: performance/startup-with-a-large-file-argument
+large_runs="60 60 60"
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "large file startup: median equal to 60 ms fails" \
+    "$(((rc == 1)) && contains "$err" "app_ms median with a 100 MB file 60 ms ≥ 60 ms budget" && echo 0 || echo 1)"
+large_runs="40 41 42"
+
+# spec: performance/editor-idle-redraws
+f_cpu=249
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "focused idle CPU 249 ms passes and is in the table" \
+    "$(((rc == 0)) && contains "$summary" "| focused idle CPU, small file (5 s) | 249 ms | < 250 ms |" && echo 0 || echo 1)"
+
+# spec: performance/editor-idle-redraws
+f_cpu=300
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "focused idle CPU 300 ms fails and reports the measured value" \
+    "$(((rc == 1)) && contains "$err" "focused idle CPU 300 ms > 250 ms budget" && echo 0 || echo 1)"
+f_cpu=50
+
+# spec: performance/editor-idle-redraws
+blink=11
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "blink-only: 11 frames in 5 s passes" \
+    "$(((rc == 0)) && contains "$summary" "| focused idle frames (blink only, 5 s) | 11 | <= 11 |" && echo 0 || echo 1)"
+
+# spec: performance/editor-idle-redraws
+blink=12
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "blink-only: 12 frames in 5 s fails" \
+    "$(((rc == 1)) && contains "$err" "focused idle frames 12 > 11 frames budget" && echo 0 || echo 1)"
+blink=10
+
+# spec: performance/editor-idle-redraws
+blink=0
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "blink-only: 0 frames in 5 s is a broken measurement and fails" \
+    "$(((rc == 2)) && contains "$err" "reported 0 frames" && echo 0 || echo 1)"
+blink=10
+
+# spec: performance/editor-idle-redraws
+unf=0
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "unfocused: 0 frames in 2 s passes" \
+    "$(((rc == 0)) && contains "$summary" "| unfocused idle frames (2 s) | 0 | 0 |" && echo 0 || echo 1)"
+
+# spec: performance/editor-idle-redraws
+unf=1
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "unfocused: 1 frame in 2 s fails" \
+    "$(((rc == 1)) && contains "$err" "unfocused idle frames 1 > 0 frames budget" && echo 0 || echo 1)"
+unf=0
 
 if ((failures)); then
     echo "$failures check(s) failed" >&2

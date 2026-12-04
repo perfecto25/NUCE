@@ -16,9 +16,9 @@ mod xconn;
 pub use error::RenderError;
 pub use fonts::{
     BUNDLED_DEFAULT_FAMILY, BUNDLED_DEFAULT_FONT, FontConfig, FontDefaults, FontLoader, FontOrigin,
-    FontSource, Fonts, GlyphInfo, ResolvedDefaults, SystemFallback, Waker,
+    FontSource, Fonts, GlyphCluster, GlyphInfo, ResolvedDefaults, SystemFallback, Waker,
 };
 pub use gpu::{AdapterKind, ENV_FORCE_NO_ADAPTER, ENV_FORCE_SOFTWARE, GpuOptions, GpuTimings};
 pub use lookup::{ENV_FORCE_LOOKUP_FAILURE, Hit, lookup};
 pub use renderer::{FrameStatus, Image, Renderer, RendererOptions, RendererTimings};
-pub use scene::{Color, Rect, Scene, TextStyle};
+pub use scene::{Color, Item, Rect, Scene, TextStyle};
