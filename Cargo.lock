@@ -1068,7 +1068,7 @@ dependencies = [
 
 [[package]]
 name = "nuce"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "nuce-editor",
@@ -1091,7 +1091,7 @@ dependencies = [
 
 [[package]]
 name = "nuce-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "lexopt",
@@ -1100,7 +1100,7 @@ dependencies = [
 
 [[package]]
 name = "nuce-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "core-text",
@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "nuce-text"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ropey",
  "unicode-segmentation",
