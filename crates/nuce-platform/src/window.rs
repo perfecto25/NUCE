@@ -29,17 +29,20 @@
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Instant;
 
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 pub use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::keyboard::ModifiersState;
 use winit::window::WindowId;
 
 pub use winit::window::Window;
 
 use crate::cli::Args;
+use crate::input::{self, InputEvent};
 
 /// Application name used in window titles.
 pub const APP_NAME: &str = "Nuce";
@@ -100,6 +103,44 @@ pub(crate) enum UserEvent {
     Redraw,
 }
 
+/// Mouse cursor icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CursorIcon {
+    /// The default arrow.
+    #[default]
+    Default,
+    /// The text (I-beam) cursor.
+    Text,
+}
+
+impl From<CursorIcon> for winit::window::CursorIcon {
+    fn from(i: CursorIcon) -> Self {
+        match i {
+            CursorIcon::Default => winit::window::CursorIcon::Default,
+            CursorIcon::Text => winit::window::CursorIcon::Text,
+        }
+    }
+}
+
+/// Remembers the last applied cursor icon so that an unchanged request is not forwarded again.
+#[derive(Debug, Default)]
+pub struct IconCache {
+    applied: Option<CursorIcon>,
+}
+
+impl IconCache {
+    /// Returns `Some(icon)` when `icon` differs from the last one applied (and records it), or
+    /// `None` when nothing needs to be forwarded to the window.
+    pub fn update(&mut self, icon: CursorIcon) -> Option<CursorIcon> {
+        if self.applied == Some(icon) {
+            None
+        } else {
+            self.applied = Some(icon);
+            Some(icon)
+        }
+    }
+}
+
 /// Callbacks from the platform layer into the application. All run on the UI thread.
 pub trait App {
     /// The event loop exists; `waker` can be cloned and used from any thread (for example by a
@@ -131,14 +172,32 @@ pub trait App {
         false
     }
 
+    /// Input from the main window. Return `true` to request a redraw.
+    fn on_input(&mut self, _event: &InputEvent) -> bool {
+        false
+    }
+
+    /// The mouse cursor icon wanted right now. Queried after every handled window event; the
+    /// platform only forwards it to the window when it changed.
+    fn cursor_icon(&self) -> CursorIcon {
+        CursorIcon::Default
+    }
+
+    /// When the app next needs a redraw without any event (for example a caret blink). The
+    /// loop sleeps until then (`ControlFlow::WaitUntil`) and requests a redraw when it passes;
+    /// `None` means wait for events only.
+    fn next_wakeup(&self) -> Option<Instant> {
+        None
+    }
+
     /// The user asked to close the window. The event loop exits right afterwards with code 0.
     fn on_close_requested(&mut self) {}
 }
 
 /// Compute the window title and an optional warning for the given path argument.
 ///
-/// An existing directory yields `<dir name> - Nuce`. Anything else yields `Nuce`, plus a
-/// warning naming the path when it does not exist.
+/// An existing directory yields `<dir name> - Nuce`, an existing file `<file name> - Nuce`.
+/// Anything else yields `Nuce`, plus a warning naming the path when it does not exist.
 pub fn title_for(path: Option<&Path>) -> (String, Option<String>) {
     let Some(path) = path else {
         return (APP_NAME.to_owned(), None);
@@ -151,11 +210,17 @@ pub fn title_for(path: Option<&Path>) -> (String, Option<String>) {
             |n| n.to_string_lossy().into_owned(),
         );
         (format!("{name} - {APP_NAME}"), None)
+    } else if path.is_file() {
+        match path.file_name() {
+            Some(name) => (format!("{} - {APP_NAME}", name.to_string_lossy()), None),
+            None => (APP_NAME.to_owned(), None),
+        }
+    } else if path.exists() {
+        // Neither a directory nor a regular file (device, socket): no warning.
+        (APP_NAME.to_owned(), None)
     } else {
-        // An existing non-directory (file opening comes later) is not warned about.
-        let warning =
-            (!path.exists()).then(|| format!("nuce: warning: {} does not exist", path.display()));
-        (APP_NAME.to_owned(), warning)
+        let warning = format!("nuce: warning: {} does not exist", path.display());
+        (APP_NAME.to_owned(), Some(warning))
     }
 }
 
@@ -168,6 +233,8 @@ struct Handler<A: App> {
     /// Test hook: print window facts to stdout (see [`run`]).
     report: bool,
     exit_code: ExitCode,
+    modifiers: ModifiersState,
+    icons: IconCache,
 }
 
 impl<A: App> Handler<A> {
@@ -279,6 +346,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Handler<A> {
                     window.request_redraw();
                 }
             }
+            WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::RedrawRequested => {
                 if self.redraw(event_loop)
                     && let Some(window) = &self.window
@@ -286,7 +354,34 @@ impl<A: App> ApplicationHandler<UserEvent> for Handler<A> {
                     window.request_redraw();
                 }
             }
-            _ => {}
+            other => {
+                if let Some(window) = self.window.clone()
+                    && let Some(ev) =
+                        input::translate(&other, window.scale_factor(), self.modifiers)
+                    && self.app.on_input(&ev)
+                {
+                    window.request_redraw();
+                }
+            }
+        }
+        if let Some(window) = &self.window
+            && let Some(icon) = self.icons.update(self.app.cursor_icon())
+        {
+            window.set_cursor(winit::window::CursorIcon::from(icon));
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        match self.app.next_wakeup() {
+            Some(t) if t <= Instant::now() => {
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+                // The redraw re-evaluates next_wakeup; wait for it (or the next event).
+                event_loop.set_control_flow(ControlFlow::Wait);
+            }
+            Some(t) => event_loop.set_control_flow(ControlFlow::WaitUntil(t)),
+            None => event_loop.set_control_flow(ControlFlow::Wait),
         }
     }
 }
@@ -321,6 +416,8 @@ pub fn run<A: App>(args: &Args, app: A) -> ExitCode {
         backoff: SkipBackoff::default(),
         report: std::env::var_os("NUCE_TEST_REPORT").is_some_and(|v| v == "1"),
         exit_code: ExitCode::SUCCESS,
+        modifiers: ModifiersState::empty(),
+        icons: IconCache::default(),
     };
     handler.app.on_waker(waker);
     if let Err(e) = event_loop.run_app(&mut handler) {
@@ -360,12 +457,24 @@ mod tests {
 
     // spec: platform/window-title-reflects-opened-folder
     #[test]
-    fn existing_file_keeps_default_title_without_warning() {
-        let f = std::env::temp_dir().join(format!("nuce-file-{}", std::process::id()));
+    fn existing_file_sets_title_without_warning() {
+        let f = std::env::temp_dir().join(format!("nuce-todo-{}.txt", std::process::id()));
         std::fs::write(&f, b"x").unwrap();
         let r = title_for(Some(&f));
         std::fs::remove_file(&f).unwrap();
-        assert_eq!(r, ("Nuce".to_owned(), None));
+        assert_eq!(
+            r,
+            (format!("nuce-todo-{}.txt - Nuce", std::process::id()), None)
+        );
+    }
+
+    // spec: platform/mouse-cursor-icon
+    #[test]
+    fn repeated_text_icon_is_forwarded_once() {
+        let mut c = IconCache::default();
+        assert_eq!(c.update(CursorIcon::Text), Some(CursorIcon::Text));
+        assert_eq!(c.update(CursorIcon::Text), None);
+        assert_eq!(c.update(CursorIcon::Default), Some(CursorIcon::Default));
     }
 
     // spec: platform/native-main-window

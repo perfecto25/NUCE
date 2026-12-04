@@ -320,6 +320,11 @@ fn field<'a>(line: &'a str, key: &str) -> &'a str {
     rest.split(' ').next().unwrap()
 }
 
+/// Everything after `key` up to the end of the line.
+fn field_rest<'a>(line: &'a str, key: &str) -> &'a str {
+    &line[line.find(key).unwrap_or_else(|| panic!("{key} in {line}")) + key.len()..]
+}
+
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // test sizes are small and positive
 fn physical(logical: u32, scale: f64) -> u32 {
     (f64::from(logical) * scale).round() as u32
@@ -394,6 +399,62 @@ fn measure_startup_prints_four_lines_and_exits_zero() {
     // is acceptable (the regex checks above already cover the format).
     #[cfg(target_os = "linux")]
     assert!(lines.contains(&"adapter=software".to_owned()), "{lines:?}");
+}
+
+/// A fresh file under the cargo target directory (never /tmp).
+fn temp_file(name: &str, contents: &str) -> std::path::PathBuf {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("open-file-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("notes.txt");
+    std::fs::write(&path, contents).unwrap();
+    path
+}
+
+// spec: platform/opening-a-file-from-the-command-line
+#[test]
+fn file_argument_is_shown_with_line_numbers_and_a_cursor_after_loading() {
+    let path = temp_file("shown", "alpha\nbeta\ngamma");
+    let Some(mut n) = Nuce::launch(&[path.to_str().unwrap()]) else {
+        return;
+    };
+    // The first frame does not wait for the load; a later one shows the three lines.
+    let line = n.wait_line("editor lines=3 ");
+    let texts: Vec<&str> = field_rest(&line, "texts=").split('|').collect();
+    for want in ["1", "2", "3", "alpha", "beta", "gamma"] {
+        assert!(texts.contains(&want), "{want} in {line}");
+    }
+    assert_eq!(field(&line, "cursor="), "1:1", "{line}");
+    assert!(
+        n.shown_line.starts_with("shown title=notes.txt - Nuce "),
+        "{}",
+        n.shown_line
+    );
+}
+
+// spec: platform/opening-a-file-from-the-command-line
+#[cfg(unix)]
+#[test]
+fn unreadable_file_reports_an_error_and_keeps_the_window_open() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = temp_file("unreadable", "secret");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&path).is_ok() {
+        eprintln!("skipping: permissions are not enforced (running as root?)");
+        return;
+    }
+    let Some(mut n) = Nuce::launch(&[path.to_str().unwrap()]) else {
+        return;
+    };
+    // Let the worker fail and the loop settle.
+    thread::sleep(Duration::from_millis(500));
+    let d = n.diagnostics();
+    assert!(d.contains("still running"), "{d}");
+    assert!(
+        d.contains("nuce: error:") && d.contains(path.to_str().unwrap()),
+        "{d}"
+    );
+    assert!(!d.contains("panicked"), "{d}");
 }
 
 #[cfg(target_os = "linux")]

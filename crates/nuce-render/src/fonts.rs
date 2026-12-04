@@ -280,6 +280,20 @@ pub struct GlyphInfo {
     pub family: String,
 }
 
+/// One shaped glyph cluster as reported by [`Fonts::shape_clusters`]: the bytes of the text it
+/// covers and where it sits, in physical pixels at the shaping size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GlyphCluster {
+    /// First byte of the text the glyph covers.
+    pub start: usize,
+    /// One past the last byte of the text the glyph covers.
+    pub end: usize,
+    /// Left edge relative to the line origin.
+    pub x: f32,
+    /// Advance width.
+    pub w: f32,
+}
+
 type ByText = HashMap<Box<str>, Arc<Shaped>>;
 
 /// size bits -> family -> text -> shaped line. Nested so lookups borrow `&str` (no allocation).
@@ -429,6 +443,54 @@ impl Fonts {
                     .and_then(|f| f.families.first().map(|(n, _)| n.clone()))
                     .unwrap_or_default(),
             })
+            .collect()
+    }
+
+    /// Per-glyph byte range, x position and advance (physical pixels at `size`) of `text`, in
+    /// visual order. Reuses the shape cache, so it costs nothing after the text was drawn or
+    /// measured with the same family and size.
+    pub fn shape_clusters(&mut self, text: &str, family: &str, size: f32) -> Vec<GlyphCluster> {
+        let shaped = self.shape(text, family, size);
+        shaped
+            .lines
+            .iter()
+            .flat_map(|l| &l.glyphs)
+            .map(|g| GlyphCluster {
+                start: g.start,
+                end: g.end,
+                x: g.x,
+                w: g.w,
+            })
+            .collect()
+    }
+
+    /// Distance (physical pixels at `size`) from the vertical center of a line box to the text
+    /// baseline when the font's ascent plus descent is centered in the box, as CSS does. Add it
+    /// to the box's center to get the baseline that centers text vertically.
+    pub fn baseline_below_center(&mut self, family: &str, size: f32) -> f32 {
+        self.poll_discovery();
+        let metrics = Metrics::new(size, (size * 1.3).ceil());
+        let mut buffer = Buffer::new(&mut self.system, metrics);
+        buffer.set_size(None, None);
+        let family = Self::owned_family(family);
+        let attrs = Attrs::new().family(family.as_family());
+        buffer.set_text("x", &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.system, false);
+        buffer
+            .layout_runs()
+            .next()
+            .map_or(size * 0.35, |r| r.line_y - r.line_top - r.line_height / 2.0)
+    }
+
+    /// Advance width (physical pixels at `size`) of each shaped glyph of `text`, in visual order.
+    /// Used to measure font metrics such as the width of `x`.
+    pub fn glyph_advances(&mut self, text: &str, family: &str, size: f32) -> Vec<f32> {
+        let shaped = self.shape(text, family, size);
+        shaped
+            .lines
+            .iter()
+            .flat_map(|l| &l.glyphs)
+            .map(|g| g.w)
             .collect()
     }
 

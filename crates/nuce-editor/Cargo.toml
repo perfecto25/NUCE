@@ -1,0 +1,19 @@
+[package]
+name = "nuce-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+nuce-text = { path = "../nuce-text" }
+nuce-render = { path = "../nuce-render" }
+nuce-platform = { path = "../nuce-platform" }
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+
+[lints]
+workspace = true

@@ -7,6 +7,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+arboard.workspace = true
 lexopt.workspace = true
 winit.workspace = true
 

@@ -5,6 +5,12 @@
 //!   that a renderer (which only needs a raw window handle) can be attached by the binary.
 
 pub mod cli;
+pub mod clipboard;
+pub mod input;
 pub mod window;
 
-pub use window::{App, FramePresented, MAX_CONSECUTIVE_SKIPS, PhysicalSize, Waker, Window, run};
+pub use input::{InputEvent, Key, Modifiers, MouseButton, NamedKey, WheelDelta};
+pub use window::{
+    App, CursorIcon, FramePresented, IconCache, MAX_CONSECUTIVE_SKIPS, PhysicalSize, Waker, Window,
+    run,
+};

@@ -6,7 +6,9 @@ use std::process::ExitCode;
 use nuce_platform::cli::{self, Command, EXIT_USAGE, USAGE};
 
 mod app;
+mod keys;
 mod measure;
+mod route;
 
 fn main() -> ExitCode {
     // First statement: the basis of --measure-startup's first_frame_ms (see `measure`).
@@ -33,7 +35,7 @@ fn main() -> ExitCode {
             let start = args
                 .measure_startup
                 .then(|| measure::ProcessStart::from_main_entry(main_entry));
-            nuce_platform::run(&args, app::NuceApp::new(start))
+            nuce_platform::run(&args, app::NuceApp::new(start, args.path.as_deref()))
         }
     }
 }

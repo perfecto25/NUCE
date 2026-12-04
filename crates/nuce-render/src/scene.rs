@@ -66,8 +66,9 @@ impl TextStyle {
     }
 }
 
+/// One draw command of a [`Scene`], in painter's order (see [`Scene::commands`]).
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Item {
+pub enum Item {
     Rect {
         rect: Rect,
         fill: Color,
@@ -101,6 +102,11 @@ impl Scene {
             background,
             items: Vec::new(),
         }
+    }
+
+    /// The draw commands so far, in painter's order (read-only; for tests and tools).
+    pub fn commands(&self) -> &[Item] {
+        &self.items
     }
 
     /// A filled rectangle.

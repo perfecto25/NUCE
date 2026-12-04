@@ -225,6 +225,28 @@ impl TextBuffer {
         Cow::from(self.rope.byte_slice(start..end))
     }
 
+    /// The visible width of `line`'s leading whitespace (a tab advances to the next multiple of
+    /// `tab_size`), or `None` when the line is empty or only whitespace. Walks the rope's
+    /// characters and stops at the first non-whitespace one: O(indent), no allocation.
+    #[must_use]
+    pub fn leading_whitespace_width(&self, line: u32, tab_size: u32) -> Option<u32> {
+        if line > self.last_line() {
+            return None;
+        }
+        let tab = tab_size.max(1);
+        let start = self.rope.line_to_byte(line as usize);
+        let end = start + self.line_content_len(line);
+        let mut indent = 0u32;
+        for c in self.rope.byte_slice(start..end).chars() {
+            match c {
+                ' ' => indent += 1,
+                '\t' => indent = indent - indent % tab + tab,
+                _ => return Some(indent),
+            }
+        }
+        None
+    }
+
     /// Byte length of `line`'s content (0 past the end).
     #[must_use]
     pub fn line_len(&self, line: u32) -> u32 {
@@ -704,5 +726,20 @@ mod tests {
         let bytes = codec::encode("a\r\nb\r\n", Encoding::Utf16Le);
         let b = TextBuffer::from_bytes(&bytes, Eol::Lf);
         assert_eq!(b.to_bytes(), bytes);
+    }
+
+    #[test]
+    fn leading_whitespace_width_cases() {
+        let b = buf("  a\n\tb\n \t c\n\n   \r\nx");
+        assert_eq!(b.leading_whitespace_width(0, 4), Some(2));
+        assert_eq!(b.leading_whitespace_width(1, 4), Some(4));
+        assert_eq!(b.leading_whitespace_width(2, 4), Some(5));
+        assert_eq!(b.leading_whitespace_width(3, 4), None);
+        assert_eq!(b.leading_whitespace_width(4, 4), None);
+        assert_eq!(b.leading_whitespace_width(5, 4), Some(0));
+        assert_eq!(b.leading_whitespace_width(99, 4), None);
+        let crlf = TextBuffer::from_text("  a\r\n\t\r\n", Eol::CrLf);
+        assert_eq!(crlf.leading_whitespace_width(0, 4), Some(2));
+        assert_eq!(crlf.leading_whitespace_width(1, 4), None);
     }
 }

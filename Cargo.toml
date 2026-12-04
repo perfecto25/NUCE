@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nuce-platform", "crates/nuce-render", "crates/nuce-text", "apps/nuce"]
+members = ["crates/nuce-platform", "crates/nuce-render", "crates/nuce-text", "crates/nuce-editor", "apps/nuce"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ repository = "https://github.com/perfecto25/NUCE"
 rust-version = "1.98.1"
 
 [workspace.dependencies]
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 bytemuck = "1"
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 png = "0.18"

@@ -13,6 +13,8 @@ path = "src/main.rs"
 [dependencies]
 nuce-platform = { path = "../../crates/nuce-platform" }
 nuce-render = { path = "../../crates/nuce-render" }
+nuce-editor = { path = "../../crates/nuce-editor" }
+nuce-text = { path = "../../crates/nuce-text" }
 
 # Process CPU time (CLOCK_PROCESS_CPUTIME_ID) for the exec-to-main offset of --measure-startup.
 # Already in the tree through winit; no new code is compiled.
