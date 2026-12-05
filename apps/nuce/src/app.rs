@@ -1,14 +1,14 @@
 //! The application: owns the renderer and draws the placeholder scene.
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use crate::keys::Platform;
 use crate::measure::{ProcessStart, Report};
 use crate::route::route;
-use nuce_editor::{ClipboardRequest, Editor, EditorOptions, Response};
+use nuce_editor::{ClipboardRequest, Editor, EditorOptions, Response, colors::render_color};
 use nuce_platform::{
     App, CursorIcon, FramePresented, InputEvent, PhysicalSize, Waker, Window, clipboard,
 };
@@ -16,10 +16,11 @@ use nuce_render::{
     Color, FontConfig, FontLoader, FrameStatus, Item, Rect, RenderError, Renderer, RendererOptions,
     Scene, TextStyle, codicon,
 };
+use nuce_syntax::ColorTheme;
 use nuce_text::io::{LoadError, LoadedDocument};
 use nuce_text::{Document, Eol};
 
-/// Editor background (VS Code Dark Modern `editor.background`).
+/// Fallback placeholder background, used only if the theme has no `editor.background`.
 const BACKGROUND: Color = Color::hex(0x001F_1F1F);
 
 /// Results handed from worker threads to the UI thread; each producer wakes the event loop.
@@ -55,6 +56,10 @@ pub struct NuceApp {
     /// Set once the measurement was printed; ends the event loop.
     done: bool,
     shared: Arc<Shared>,
+    /// The default color theme (`Dark 2026`), loaded once at startup and shared by every editor.
+    theme: ColorTheme,
+    /// The file argument, for language identification when its content arrives.
+    path: Option<PathBuf>,
     /// The editor filling the window: present for a file argument (empty until loaded; dropped
     /// again, so the placeholder scene shows, when loading fails).
     editor: Option<Editor>,
@@ -75,6 +80,9 @@ impl NuceApp {
     /// a worker thread (the first frame does not wait for it).
     pub fn new(measure: Option<ProcessStart>, path: Option<&Path>) -> Self {
         let shared = Arc::new(Shared::default());
+        // The only syntax-related work at startup: the theme's include chain (no grammar, no
+        // language registry, no tokenizer thread).
+        let theme = ColorTheme::default();
         let assume_focus = std::env::var_os("NUCE_TEST_ASSUME_FOCUS").is_some_and(|v| v == "1");
         let force_unfocused = std::env::var_os("NUCE_TEST_ASSUME_FOCUS").is_some_and(|v| v == "0");
         let mut editor = None;
@@ -90,7 +98,11 @@ impl NuceApp {
             });
             match started {
                 Ok(_) => {
-                    editor = Some(Self::new_editor(Document::from_text("", Eol::Lf), &shared));
+                    editor = Some(Self::new_editor(
+                        Document::from_text("", Eol::Lf),
+                        &shared,
+                        &theme,
+                    ));
                     loading = true;
                 }
                 Err(e) => eprintln!("nuce: error: {e}"),
@@ -101,6 +113,8 @@ impl NuceApp {
         }
         Self {
             shared,
+            theme,
+            path: path.filter(|_| loading).map(Path::to_path_buf),
             editor,
             editor_size: None,
             loading,
@@ -116,14 +130,46 @@ impl NuceApp {
         }
     }
 
-    fn new_editor(doc: Document, shared: &Arc<Shared>) -> Editor {
+    fn new_editor(doc: Document, shared: &Arc<Shared>, theme: &ColorTheme) -> Editor {
         let s = Arc::clone(shared);
-        Editor::with_waker(doc, EditorOptions::default(), Arc::new(move || s.wake()))
+        Editor::with_theme_and_waker(
+            doc,
+            EditorOptions::default(),
+            Arc::new(move || s.wake()),
+            theme.clone(),
+        )
+    }
+
+    /// The editor for a loaded file: its language is identified from the path (reading the
+    /// first line from the loaded text only when the path decides nothing) and handed to the
+    /// editor, which tokenizes on a worker thread.
+    fn open_editor(
+        doc: Document,
+        path: Option<&Path>,
+        shared: &Arc<Shared>,
+        theme: &ColorTheme,
+    ) -> Editor {
+        let language = path.map(|p| {
+            nuce_syntax::languages::identify(p, || {
+                Some(
+                    doc.buffer()
+                        .line_head(0, nuce_syntax::languages::FIRST_LINE_CHARS),
+                )
+            })
+        });
+        let mut editor = Self::new_editor(doc, shared, theme);
+        if let Some(language) = language {
+            editor.set_language(&language);
+        }
+        editor
     }
 
     /// Placeholder scene until the workbench exists: a bordered panel, a label and an icon.
-    fn scene() -> Scene {
-        let mut scene = Scene::new(BACKGROUND);
+    fn scene(theme: &ColorTheme) -> Scene {
+        let background = theme
+            .color("editor.background")
+            .map_or(BACKGROUND, render_color);
+        let mut scene = Scene::new(background);
         let panel = Rect::new(24.0, 24.0, 220.0, 72.0);
         scene.rect_with_border(panel, Color::hex(0x0025_2526), 1.0, Color::hex(0x002B_2B2B));
         scene.icon(
@@ -169,7 +215,7 @@ fn editor_report(editor: &Editor, scene: &Scene) -> String {
         .commands()
         .iter()
         .filter_map(|i| match i {
-            Item::Text { text, .. } => Some(text.as_str()),
+            Item::Text { text, .. } | Item::StyledText { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect();
@@ -191,9 +237,12 @@ fn fail(e: &RenderError) -> ! {
 
 impl NuceApp {
     /// Apply what worker threads delivered, and keep the editor sized to the window.
+    #[allow(clippy::too_many_arguments)] // the window state of one frame
     fn sync_editor(
         editor: &mut Editor,
         shared: &Arc<Shared>,
+        theme: &ColorTheme,
+        path: Option<&Path>,
         last_size: &mut Option<(f64, f64, f64)>,
         assume_focus: bool,
         r: &mut Renderer,
@@ -209,7 +258,7 @@ impl NuceApp {
         let finished = matches!(loaded, Some(Ok(_)));
         if let Some(Ok(doc)) = loaded {
             let focused = editor.is_focused();
-            *editor = Self::new_editor(Document::from_loaded(doc), shared);
+            *editor = Self::open_editor(Document::from_loaded(doc), path, shared, theme);
             editor.set_focus(focused || assume_focus);
             *last_size = None;
         }
@@ -314,6 +363,8 @@ impl App for NuceApp {
                 if Self::sync_editor(
                     editor,
                     &self.shared,
+                    &self.theme,
+                    self.path.as_deref(),
                     &mut self.editor_size,
                     self.assume_focus,
                     r,
@@ -331,7 +382,7 @@ impl App for NuceApp {
                 }
                 painted.scene
             }
-            None => Self::scene(),
+            None => Self::scene(&self.theme),
         };
         match r.render_window(&scene, (size.width, size.height), scale_factor) {
             Ok(FrameStatus::Presented { width, height }) => {
@@ -345,6 +396,8 @@ impl App for NuceApp {
                     );
                     let mut out = std::io::stdout().lock();
                     let _ = out.write_all(report.render().as_bytes());
+                    #[cfg(feature = "counters")]
+                    let _ = out.write_all(crate::measure::counters_report().as_bytes());
                     let _ = out.flush();
                     self.done = true;
                 }
@@ -378,5 +431,68 @@ impl App for NuceApp {
             Ok(FrameStatus::Skipped) => FramePresented::Skipped,
             Err(e) => fail(&e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nuce_assets::counters::{Category, count};
+
+    // spec: performance/lazy-syntax-loading-at-startup
+    // spec: assets/embedded-assets-with-lazy-access
+    #[test]
+    fn empty_workspace_startup_touches_no_syntax_code_beyond_the_theme() {
+        // The counters are process-wide and other tests build editors (which load the theme) in
+        // parallel threads, so the real check runs alone in a child process.
+        const CHILD: &str = "NUCE_COUNTERS_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "app::tests::empty_workspace_startup_touches_no_syntax_code_beyond_the_theme",
+                    "--test-threads=1",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                stdout.contains("1 passed"),
+                "the child ran no test (renamed?): {stdout}"
+            );
+            return;
+        }
+        // What loading the default theme costs on its own.
+        nuce_assets::counters::reset();
+        let _ = ColorTheme::default();
+        let theme_lookups = count(Category::Theme);
+        let index_lookups = count(Category::Index);
+        assert!(
+            (1..=8).contains(&theme_lookups),
+            "the include chain is a few files: {theme_lookups}"
+        );
+
+        nuce_assets::counters::reset();
+        nuce_syntax::counters::reset();
+        let app = NuceApp::new(None, None);
+        assert!(app.editor.is_none() && app.path.is_none());
+
+        assert_eq!(nuce_syntax::counters::grammar_parses(), 0);
+        assert_eq!(nuce_syntax::counters::regex_compiles(), 0);
+        assert_eq!(nuce_syntax::counters::worker_threads(), 0);
+        assert_eq!(nuce_syntax::counters::tokenize_calls(), 0);
+        assert_eq!(nuce_syntax::counters::language_registries(), 0);
+        assert_eq!(count(Category::Grammar), 0);
+        assert_eq!(count(Category::LanguageConfiguration), 0);
+        // Only Dark 2026's include chain: the same lookups as loading it by itself.
+        assert_eq!(count(Category::Theme), theme_lookups);
+        assert_eq!(count(Category::Index), index_lookups);
     }
 }

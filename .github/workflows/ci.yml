@@ -27,6 +27,17 @@ jobs:
           node-version: 22
       - run: npx -y "@fission-ai/openspec@${OPENSPEC_VERSION}" validate --all --strict --no-interactive
 
+  assets:
+    name: vendored assets index
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node tools/import-vscodium/import.mjs --check
+      - run: node --test tools/import-vscodium/import.test.mjs
+
   rust:
     name: rust (${{ matrix.os }})
     strategy:
@@ -48,6 +59,16 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: nuce-assets with counters (clippy)
+        run: cargo clippy -p nuce-assets --all-targets --features counters -- -D warnings
+      - name: nuce-assets with counters (test)
+        run: cargo test -p nuce-assets --features counters --locked
+      - name: nuce-syntax with counters (clippy)
+        run: cargo clippy -p nuce-syntax --all-targets --features counters -- -D warnings
+      - name: nuce-syntax with counters (test)
+        run: cargo test -p nuce-syntax --features counters --locked
+      - name: nuce with counters (clippy)
+        run: cargo clippy -p nuce --all-targets --features counters --locked -- -D warnings
       - name: perf gate self-test (stubbed measurements)
         if: runner.os == 'Linux'
         run: scripts/perf/test_gate.sh
@@ -92,7 +113,7 @@ jobs:
     # Pushes to master always run it; PRs only when Rust/Cargo files changed.
     if: ${{ github.event_name == 'push' || needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Install toolchain

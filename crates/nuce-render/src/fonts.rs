@@ -4,6 +4,7 @@
 //! only lazily, also off the UI thread, when a glyph is missing from every loaded font.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -11,12 +12,13 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, Family, FamilyOwned, FontSystem, LayoutGlyph, Metrics, Shaping,
-    SwashCache, fontdb,
+    Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FamilyOwned, FontSystem, LayoutGlyph, Metrics,
+    Shaping, Style, SwashCache, Weight, fontdb,
 };
 
 use crate::codicon;
 use crate::lookup;
+use crate::scene::SpanStyle;
 
 /// Called from a worker thread when lazily discovered fonts are ready (request a redraw).
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -249,6 +251,7 @@ impl FontLoader {
             init_time: loaded.took,
             defaults: loaded.defaults,
             shape_cache: ShapeCache::default(),
+            styled_cache: StyledCache::default(),
         }
     }
 }
@@ -329,6 +332,135 @@ impl ShapeCache {
     }
 }
 
+/// A maximal byte range of a styled run that is shaped with one face request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct FaceRun {
+    pub start: usize,
+    pub end: usize,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+type StyledEntries = Vec<(Box<[FaceRun]>, Arc<Shaped>)>;
+type StyledByText = HashMap<Box<str>, StyledEntries>;
+
+/// Shaped styled runs: size bits -> family -> text -> entries per face-run list. Nested so that
+/// lookups borrow `&str` and `&[FaceRun]` (no allocation). Colors and decorations are not part
+/// of the key: they do not change glyph positions, only bold and italic do.
+#[derive(Default)]
+struct StyledCache {
+    map: HashMap<u32, HashMap<Box<str>, StyledByText>>,
+    len: usize,
+}
+
+impl StyledCache {
+    const MAX: usize = 256;
+
+    fn get(&self, text: &str, family: &str, bits: u32, faces: &[FaceRun]) -> Option<Arc<Shaped>> {
+        let entries = self.map.get(&bits)?.get(family)?.get(text)?;
+        entries
+            .iter()
+            .find(|(f, _)| **f == *faces)
+            .map(|(_, shaped)| shaped.clone())
+    }
+
+    fn insert(&mut self, text: &str, family: &str, bits: u32, faces: &[FaceRun], s: Arc<Shaped>) {
+        if self.len >= Self::MAX {
+            self.clear();
+        }
+        self.map
+            .entry(bits)
+            .or_default()
+            .entry(family.into())
+            .or_default()
+            .entry(text.into())
+            .or_default()
+            .push((faces.into(), s));
+        self.len += 1;
+    }
+
+    fn clear(&mut self) {
+        self.map.clear();
+        self.len = 0;
+    }
+}
+
+/// Face runs of `text` (covering all of it, gaps are regular) for the given spans, merged where
+/// adjacent runs request the same face. Empty when every byte is regular.
+pub(crate) fn face_runs(text: &str, spans: &[(Range<usize>, SpanStyle)]) -> Vec<FaceRun> {
+    let mut out = Vec::new();
+    face_runs_into(text, spans, &mut out);
+    out
+}
+
+/// [`face_runs`] into a reusable buffer (cleared first).
+pub(crate) fn face_runs_into(
+    text: &str,
+    spans: &[(Range<usize>, SpanStyle)],
+    runs: &mut Vec<FaceRun>,
+) {
+    runs.clear();
+    if spans.iter().all(|(_, s)| !s.bold && !s.italic) {
+        return;
+    }
+    let len = text.len();
+    let mut push = |start: usize, end: usize, bold: bool, italic: bool| {
+        if start >= end {
+            return;
+        }
+        if let Some(last) = runs.last_mut()
+            && last.end == start
+            && last.bold == bold
+            && last.italic == italic
+        {
+            last.end = end;
+        } else {
+            runs.push(FaceRun {
+                start,
+                end,
+                bold,
+                italic,
+            });
+        }
+    };
+    let mut pos = 0;
+    for (range, style) in spans {
+        let start = range.start.max(pos).min(len);
+        let end = range.end.min(len);
+        if end <= start {
+            continue;
+        }
+        push(pos, start, false, false);
+        push(start, end, style.bold, style.italic);
+        pos = end;
+    }
+    push(pos, len, false, false);
+    // Snap every edge back to the previous char boundary (so neighbours keep sharing their
+    // edge and slicing never panics), then drop runs that became empty.
+    let floor = |mut i: usize| {
+        while !text.is_char_boundary(i) {
+            i -= 1;
+        }
+        i
+    };
+    for r in runs.iter_mut() {
+        r.start = floor(r.start);
+        r.end = floor(r.end);
+    }
+    runs.retain(|r| r.start < r.end);
+}
+
+/// Underline and strikethrough geometry of one face at one size, in physical pixels measured
+/// upward from the baseline.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DecorationMetrics {
+    /// Top of the underline stroke.
+    pub underline_top: f32,
+    /// Stroke thickness (not yet clamped to a device pixel).
+    pub thickness: f32,
+    pub x_height: f32,
+}
+
 /// The font system plus rasterizer, shaping cache and fallback discovery state.
 pub struct Fonts {
     pub(crate) system: FontSystem,
@@ -340,6 +472,7 @@ pub struct Fonts {
     init_time: Duration,
     defaults: ResolvedDefaults,
     shape_cache: ShapeCache,
+    styled_cache: StyledCache,
 }
 
 impl Fonts {
@@ -384,12 +517,29 @@ impl Fonts {
 
     /// Shape one line of text at `px` physical pixels. Results are cached.
     pub(crate) fn shape(&mut self, text: &str, family: &str, px: f32) -> Arc<Shaped> {
+        self.shape_faces(text, family, px, &[])
+    }
+
+    /// Shape one line with per-range faces (`faces` empty: all regular). The whole line is shaped
+    /// once, so only face changes can affect glyph positions.
+    pub(crate) fn shape_faces(
+        &mut self,
+        text: &str,
+        family: &str,
+        px: f32,
+        faces: &[FaceRun],
+    ) -> Arc<Shaped> {
         self.poll_discovery();
         let bits = px.to_bits();
-        if let Some(hit) = self.shape_cache.get(text, family, bits) {
+        let hit = if faces.is_empty() {
+            self.shape_cache.get(text, family, bits)
+        } else {
+            self.styled_cache.get(text, family, bits, faces)
+        };
+        if let Some(hit) = hit {
             return hit;
         }
-        let shaped = Arc::new(self.shape_uncached(text, family, px));
+        let shaped = Arc::new(self.shape_uncached(text, family, px, faces));
         let missing = !text.is_empty()
             && shaped
                 .lines
@@ -401,29 +551,139 @@ impl Fonts {
         }
         // While discovery is pending the result is provisional: do not cache it.
         if !(missing && self.discovery_running()) {
-            self.shape_cache.insert(text, family, bits, shaped.clone());
+            if faces.is_empty() {
+                self.shape_cache.insert(text, family, bits, shaped.clone());
+            } else {
+                self.styled_cache
+                    .insert(text, family, bits, faces, shaped.clone());
+            }
         }
         shaped
     }
 
-    fn shape_uncached(&mut self, text: &str, family: &str, px: f32) -> Shaped {
+    fn shape_uncached(&mut self, text: &str, family: &str, px: f32, faces: &[FaceRun]) -> Shaped {
+        let shaped = self.shape_once(text, family, px, faces);
+        // A bold-only run must not land on an italic face (the family may have Bold Italic but
+        // no Bold, and weight outranks style when matching): reshape those runs as regular.
+        if !faces.iter().any(|f| f.bold && !f.italic) {
+            return shaped;
+        }
+        let mut fixed = faces.to_vec();
+        let mut changed = false;
+        for g in shaped.lines.iter().flat_map(|l| &l.glyphs) {
+            let slanted = self
+                .system
+                .db()
+                .face(g.font_id)
+                .is_some_and(|f| f.style != fontdb::Style::Normal);
+            if !slanted {
+                continue;
+            }
+            if let Some(run) = fixed
+                .iter_mut()
+                .find(|r| r.bold && !r.italic && (r.start..r.end).contains(&g.start))
+            {
+                run.bold = false;
+                changed = true;
+            }
+        }
+        if changed {
+            self.shape_once(text, family, px, &fixed)
+        } else {
+            shaped
+        }
+    }
+
+    fn shape_once(&mut self, text: &str, family: &str, px: f32, faces: &[FaceRun]) -> Shaped {
         let metrics = Metrics::new(px, (px * 1.3).ceil());
         let mut buffer = Buffer::new(&mut self.system, metrics);
         buffer.set_size(None, None);
         let family = Self::owned_family(family);
         let attrs = Attrs::new().family(family.as_family());
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        if faces.is_empty() {
+            buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        } else {
+            let segments = faces.iter().map(|f| {
+                let mut a = attrs.clone();
+                if f.bold {
+                    a = a.weight(Weight::BOLD);
+                }
+                if f.italic {
+                    a = a.style(Style::Italic);
+                }
+                (&text[f.start..f.end], a)
+            });
+            buffer.set_rich_text(segments, &attrs, Shaping::Advanced, None);
+        }
         buffer.shape_until_scroll(&mut self.system, false);
         let mut lines = Vec::new();
         let mut first_y = None;
         for run in buffer.layout_runs() {
             let first = *first_y.get_or_insert(run.line_y);
+            // A missing italic face draws the regular face: cosmic-text would skew it.
+            let mut glyphs = run.glyphs.to_vec();
+            for g in &mut glyphs {
+                g.cache_key_flags.remove(CacheKeyFlags::FAKE_ITALIC);
+            }
             lines.push(ShapedLine {
                 baseline: run.line_y - first,
-                glyphs: run.glyphs.to_vec(),
+                glyphs,
             });
         }
         Shaped { lines }
+    }
+
+    /// Like [`Fonts::shape_clusters`] for a run with per-byte-range styles. The run is shaped
+    /// once; only `bold` and `italic` can change cluster positions (when those faces have
+    /// different advances), never the colors or decorations.
+    pub fn shape_clusters_styled(
+        &mut self,
+        text: &str,
+        family: &str,
+        size: f32,
+        spans: &[(Range<usize>, SpanStyle)],
+    ) -> Vec<GlyphCluster> {
+        let faces = face_runs(text, spans);
+        let shaped = self.shape_faces(text, family, size, &faces);
+        shaped
+            .lines
+            .iter()
+            .flat_map(|l| &l.glyphs)
+            .map(|g| GlyphCluster {
+                start: g.start,
+                end: g.end,
+                x: g.x,
+                w: g.w,
+            })
+            .collect()
+    }
+
+    /// Underline/strikethrough geometry of the face that provided `glyph`, at `px` physical
+    /// pixels. Missing metrics fall back to fractions of the size.
+    pub(crate) fn decoration_metrics(&mut self, glyph: &LayoutGlyph, px: f32) -> DecorationMetrics {
+        let fallback = DecorationMetrics {
+            underline_top: -px * 0.1,
+            thickness: px * 0.05,
+            x_height: px * 0.5,
+        };
+        let Some(font) = self.system.get_font(glyph.font_id, glyph.font_weight) else {
+            return fallback;
+        };
+        let m = font.as_swash().metrics(&[]);
+        if m.units_per_em == 0 {
+            return fallback;
+        }
+        let m = m.scale(px);
+        let pick = |v: f32, f: f32| if v.is_finite() && v != 0.0 { v } else { f };
+        DecorationMetrics {
+            underline_top: if m.underline_offset.is_finite() && m.stroke_size > 0.0 {
+                m.underline_offset
+            } else {
+                fallback.underline_top
+            },
+            thickness: pick(m.stroke_size, fallback.thickness).abs(),
+            x_height: pick(m.x_height, fallback.x_height).abs(),
+        }
     }
 
     /// Per-glyph result of shaping `text`: glyph id and the family that provided the glyph.
@@ -557,6 +817,7 @@ impl Fonts {
     fn install(&mut self, merged: FontSystem) {
         self.system = merged;
         self.shape_cache.clear();
+        self.styled_cache.clear();
         self.discovery = Discovery::Done;
     }
 
@@ -570,5 +831,36 @@ impl Fonts {
         } else {
             self.discovery = Discovery::Done;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::Color;
+
+    #[test]
+    fn face_run_edges_inside_a_char_snap_back_without_overlap() {
+        let text = "a\u{e9}b"; // bytes: a, 0xC3 0xA9, b
+        let bold = SpanStyle {
+            bold: true,
+            ..SpanStyle::new(Color::TRANSPARENT)
+        };
+        let plain = SpanStyle::new(Color::TRANSPARENT);
+        // The edge at byte 2 is inside the two-byte `é`.
+        let runs = face_runs(text, &[(0..2, bold), (2..4, plain)]);
+        let face = |start, end, bold| FaceRun {
+            start,
+            end,
+            bold,
+            italic: false,
+        };
+        assert_eq!(runs, vec![face(0, 1, true), face(1, 4, false)]);
+        for w in runs.windows(2) {
+            assert_eq!(w[0].end, w[1].start);
+        }
+        // A run that collapses to nothing is dropped.
+        let runs = face_runs(text, &[(0..1, plain), (1..2, bold), (2..4, plain)]);
+        assert!(runs.iter().all(|r| r.start < r.end));
     }
 }

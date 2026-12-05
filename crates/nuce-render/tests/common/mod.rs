@@ -27,6 +27,19 @@ pub fn main_fonts() -> Vec<PathBuf> {
     ]
 }
 
+/// Bold and italic faces for styled-run tests: Noto Sans Mono Bold, Noto Sans Bold, Noto Sans
+/// Italic and Noto Sans Bold Italic. Noto Sans Mono has no italic, and `main_fonts` has no
+/// bold, so these exercise both real faces and fallback to the regular one.
+pub fn styled_extra_fonts() -> Vec<PathBuf> {
+    let d = golden_dir().join("fonts");
+    vec![
+        d.join("NotoSansMono-Bold-subset.ttf"),
+        d.join("NotoSans-Bold-subset.ttf"),
+        d.join("NotoSans-Italic-subset.ttf"),
+        d.join("NotoSans-BoldItalic-subset.ttf"),
+    ]
+}
+
 pub fn extra_fonts_dir() -> PathBuf {
     golden_dir().join("fonts/extra")
 }
@@ -54,6 +67,15 @@ pub fn golden_fonts() -> FontConfig {
         monospace_family: MONO.to_owned(),
         system_fallback: SystemFallback::Disabled,
     }
+}
+
+/// [`golden_fonts`] plus the bold and italic faces of [`styled_extra_fonts`].
+pub fn styled_golden_fonts() -> FontConfig {
+    let mut config = golden_fonts();
+    config
+        .sources
+        .extend(styled_extra_fonts().into_iter().map(FontSource::Path));
+    config
 }
 
 static GPU_LOCK: Mutex<()> = Mutex::new(());

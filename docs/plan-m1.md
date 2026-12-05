@@ -62,7 +62,7 @@ nuce/
     nuce-config      layered settings (default ← user ← workspace) from JSONC, schema-driven, live reload
     nuce-workbench   parts: title bar, activity bar, side bar (Explorer), editor groups/tabs/splits, panel slot, status bar; quick input (Ctrl+P, Ctrl+Shift+P)
     nuce-editor      editor view widget: viewport rendering, gutter, cursors, word wrap, indent guides, bracket match, find/replace widget
-    nuce-assets      generated/vendored VSCodium data + build.rs that embeds/compresses it
+    nuce-assets      vendored VSCodium data embedded with `include_bytes!` (committed `generated.rs`, no build.rs, no compression)
     nuce-bus         async message bus between core services (designed so an ext-host RPC adapter can attach later)
   apps/nuce          binary: wiring, CLI (`nuce <path>`), startup sequencing
   tools/import-vscodium  script to pull + regenerate assets from a pinned VSCodium tag
@@ -254,3 +254,7 @@ Present the briefs to the user and get a go-ahead if the task is larger than ~3 
 
 ## Deferred items (from reviews)
 - **Cmd+Q / File > Exit (macOS app menu):** moved out of `add-workspace-and-renderer` (2026-12-03, user decision). Include it in the `add-workbench-shell` change as an app-quit requirement.
+- **Moved out of `add-syntax-highlighting`:**
+  - Using `language-configuration` (bracket matching, auto-closing pairs, auto-indent, toggle comment) goes to `add-editor-editing`; this change only vendors the files.
+  - The `workbench.colorTheme`, `files.associations` and `editor.maxTokenizationLineLength` settings, the theme picker and changing the language mode come with the settings and workbench changes. Until then the theme is Dark 2026 and the line limit is 20,000.
+  - The status bar language indicator comes with the workbench shell.

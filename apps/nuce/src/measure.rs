@@ -105,6 +105,29 @@ impl Report {
     }
 }
 
+/// The `counters` build's extra `--measure-startup` lines: what the syntax engine and the asset
+/// store did before the first frame (`performance/lazy-syntax-loading-at-startup`). Never part
+/// of the normal binary's output.
+#[cfg(feature = "counters")]
+pub fn counters_report() -> String {
+    use nuce_assets::counters::{Category, count};
+    use nuce_syntax::counters as syntax;
+    format!(
+        "syntax_grammar_parses={}\nsyntax_regex_compiles={}\nsyntax_tokenizer_threads={}\n\
+         syntax_tokenize_calls={}\nsyntax_language_registries={}\nasset_grammar_lookups={}\n\
+         asset_language_configuration_lookups={}\nasset_theme_lookups={}\nasset_index_lookups={}\n",
+        syntax::grammar_parses(),
+        syntax::regex_compiles(),
+        syntax::worker_threads(),
+        syntax::tokenize_calls(),
+        syntax::language_registries(),
+        count(Category::Grammar),
+        count(Category::LanguageConfiguration),
+        count(Category::Theme),
+        count(Category::Index),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

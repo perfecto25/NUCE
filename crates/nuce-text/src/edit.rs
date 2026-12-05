@@ -190,6 +190,21 @@ pub struct Document {
     alt_version_id: u64,
     saved_alt_version_id: u64,
     changes: ChangeLog,
+    /// `Some` once [`Document::enable_content_changes`] was called: the batches applied since
+    /// the last [`Document::take_content_changes`].
+    content_changes: Option<Vec<ContentChangeBatch>>,
+}
+
+/// The content change of one applied edit batch, like VS Code's `IModelContentChangedEvent`
+/// plus the text after the batch. See [`Document::take_content_changes`].
+#[derive(Clone, Debug)]
+pub struct ContentChangeBatch {
+    /// The batch's edits: validated (ordered, clamped) ranges in the coordinates before the
+    /// batch, with the inserted text (line breaks normalized to the buffer EOL). Placeholder
+    /// edits that change nothing are left out.
+    pub edits: Vec<(Range, String)>,
+    /// The buffer right after this batch (an O(1) clone).
+    pub buffer_after: TextBuffer,
 }
 
 impl Document {
@@ -207,6 +222,7 @@ impl Document {
             alt_version_id: 1,
             saved_alt_version_id: 1,
             changes: ChangeLog::default(),
+            content_changes: None,
         }
     }
 
@@ -319,7 +335,31 @@ impl Document {
     ) -> Result<Vec<(Range, String)>, crate::buffer::EditError> {
         let before = self.buffer.line_count();
         let line_edits = changes::batch_line_edits(&self.buffer, edits);
+        // Only when recording, and before the buffer changes: the ranges are validated against
+        // the pre-edit text, as `apply_edits` sees them.
+        let content = self.content_changes.is_some().then(|| {
+            edits
+                .iter()
+                .filter(|(r, t)| !(r.is_empty() && t.is_empty()))
+                .map(|(r, t)| {
+                    let range = Range::ordered(
+                        self.buffer.validate_position(r.start),
+                        self.buffer.validate_position(r.end),
+                    );
+                    let text = crate::codec::normalize_eol(t, self.buffer.eol()).into_owned();
+                    (range, text)
+                })
+                .collect::<Vec<_>>()
+        });
         let inverse = self.buffer.apply_edits(edits)?;
+        if let (Some(edits), Some(log)) = (content, self.content_changes.as_mut())
+            && !edits.is_empty()
+        {
+            log.push(ContentChangeBatch {
+                edits,
+                buffer_after: self.buffer.clone(),
+            });
+        }
         self.changes
             .record(before, self.buffer.line_count(), line_edits);
         Ok(inverse)
@@ -333,6 +373,35 @@ impl Document {
     pub fn take_line_edits(&mut self) -> Vec<LineEdit> {
         let n = self.buffer.line_count();
         self.changes.take(n)
+    }
+
+    /// Starts recording the content change of every applied edit batch (typing, deleting, cut,
+    /// paste, undo and redo) for [`Self::take_content_changes`]. Documents that never call this
+    /// pay nothing. Anything applied before the call is not recorded.
+    pub fn enable_content_changes(&mut self) {
+        if self.content_changes.is_none() {
+            self.content_changes = Some(Vec::new());
+        }
+    }
+
+    /// Stops recording and drops anything pending.
+    pub fn disable_content_changes(&mut self) {
+        self.content_changes = None;
+    }
+
+    /// The edit batches applied since the last call (empty unless
+    /// [`Self::enable_content_changes`] was called), oldest first. Each batch is in the
+    /// coordinates of the text before it and carries the text after it, so a consumer such as a
+    /// tokenizer can replay them one by one. Undoing a typing group yields one batch per
+    /// recorded edit batch, in the order they were undone.
+    ///
+    /// Changing the EOL (`set_eol` and its undo/redo) changes no line content and yields no
+    /// batch: the line count and every column stay the same.
+    pub fn take_content_changes(&mut self) -> Vec<ContentChangeBatch> {
+        self.content_changes
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     fn stop_group(&mut self) {

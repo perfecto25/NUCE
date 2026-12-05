@@ -569,13 +569,44 @@ fn inactive_selection_color() {
 
 // spec: editor-view/current-line-highlight
 #[test]
-fn highlight_around_the_cursor_line() {
+fn background_highlight_in_dark_2026() {
     let mut f = fonts();
     let mut e = editor(&lines_text(5), options(), SIZE, 1.0, &mut f);
     set_cursor(&mut e, 2, 0);
     let scene = paint(&mut e, &mut f);
     let (cl, lh) = (e.layout().content_left, e.metrics().line_height);
-    let b = borders(&scene, e.colors().line_highlight_border);
+    let fill = Color::hex(0x24_2526);
+    assert_eq!(e.colors().line_highlight_background, Some(fill));
+    let rows = fills(&scene, fill);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].x, rows[0].y, rows[0].w, rows[0].h),
+        (cl, 2.0 * lh, e.layout().content_width, lh)
+    );
+    // no border at all: every border-only rectangle in the scene would show up here
+    let any_border = scene.commands().iter().any(|i| {
+        matches!(i, nuce_render::Item::Rect { border_width, fill, .. }
+            if *border_width > 0.0 && fill.a == 0)
+    });
+    assert!(!any_border);
+    // unfocused: the inactive color, which defaults to the focused one
+    e.set_focus(false);
+    let scene = paint(&mut e, &mut f);
+    assert_eq!(fills(&scene, fill).len(), 1);
+}
+
+// spec: editor-view/current-line-highlight
+#[test]
+fn highlight_around_the_cursor_line() {
+    let mut f = fonts();
+    let mut e = common::editor_themed(&lines_text(5), options(), SIZE, 1.0, &mut f, "Dark Modern");
+    set_cursor(&mut e, 2, 0);
+    let scene = paint(&mut e, &mut f);
+    let (cl, lh) = (e.layout().content_left, e.metrics().line_height);
+    let border = Color::hex(0x28_2828);
+    assert_eq!(e.colors().line_highlight_border, Some(border));
+    assert_eq!(e.colors().line_highlight_background, None);
+    let b = borders(&scene, border);
     assert_eq!(b.len(), 1);
     let (r, width) = b[0];
     assert_eq!(width, 2.0);
@@ -585,12 +616,88 @@ fn highlight_around_the_cursor_line() {
 
 // spec: editor-view/current-line-highlight
 #[test]
+fn high_contrast_border_is_one_pixel() {
+    let mut f = fonts();
+    let mut e = common::editor_themed(
+        &lines_text(5),
+        options(),
+        SIZE,
+        1.0,
+        &mut f,
+        "Dark High Contrast",
+    );
+    set_cursor(&mut e, 2, 0);
+    let scene = paint(&mut e, &mut f);
+    let border = e
+        .colors()
+        .line_highlight_border
+        .expect("the high contrast theme has a line highlight border");
+    let b = borders(&scene, border);
+    assert_eq!(b.len(), 1);
+    assert_eq!(b[0].1, 1.0);
+}
+
+// spec: editor-view/current-line-highlight
+#[test]
 fn non_empty_selection_hides_the_highlight() {
     let mut f = fonts();
-    let mut e = editor(&lines_text(5), options(), SIZE, 1.0, &mut f);
-    set_selection(&mut e, (2, 0), (2, 1));
+    for theme in ["Dark 2026", "Dark Modern"] {
+        let mut e = common::editor_themed(&lines_text(5), options(), SIZE, 1.0, &mut f, theme);
+        set_selection(&mut e, (2, 0), (2, 1));
+        let scene = paint(&mut e, &mut f);
+        let c = *e.colors();
+        if let Some(b) = c.line_highlight_border {
+            assert!(borders(&scene, b).is_empty(), "{theme}");
+        }
+        if let Some(bg) = c.line_highlight_background {
+            assert!(fills(&scene, bg).is_empty(), "{theme}");
+        }
+    }
+}
+
+// spec: editor-view/current-line-highlight
+#[test]
+fn wrapped_cursor_line_is_filled_on_every_row() {
+    let mut f = fonts();
+    let o = EditorOptions {
+        word_wrap: WordWrap::WordWrapColumn,
+        word_wrap_column: 10,
+        ..options()
+    };
+    let text = "aaaa bbbb cccc dddd\nsecond";
+    let mut e = editor(text, o.clone(), SIZE, 1.0, &mut f);
+    set_cursor(&mut e, 0, 0);
     let scene = paint(&mut e, &mut f);
-    assert!(borders(&scene, e.colors().line_highlight_border).is_empty());
+    let lh = e.metrics().line_height;
+    let rows = fills(&scene, Color::hex(0x24_2526));
+    let ys: Vec<f64> = rows.iter().map(|r| r.y).collect();
+    assert_eq!(ys, [0.0, lh], "both view lines of line 0, not line 1");
+    // with a border-only theme only the cursor's own view line gets it
+    let mut e = common::editor_themed(text, o, SIZE, 1.0, &mut f, "Dark Modern");
+    set_cursor(&mut e, 0, 0);
+    let scene = paint(&mut e, &mut f);
+    let b = borders(&scene, Color::hex(0x28_2828));
+    assert_eq!(b.len(), 1);
+    assert_eq!(b[0].0.y, 0.0);
+}
+
+// spec: editor-view/viewport-only-text-rendering
+#[test]
+fn a_plaintext_editor_queues_no_content_changes() {
+    let mut f = fonts();
+    let mut e = editor("hello", options(), SIZE, 1.0, &mut f);
+    for _ in 0..5 {
+        e.execute_type("x", &mut f, Instant::now());
+        paint(&mut e, &mut f);
+    }
+    assert!(e.document_mut().take_content_changes().is_empty());
+    // also when the language has no grammar
+    e.set_language(&nuce_syntax::LanguageId::plaintext());
+    for _ in 0..5 {
+        e.execute_type("y", &mut f, Instant::now());
+        paint(&mut e, &mut f);
+    }
+    assert!(e.document_mut().take_content_changes().is_empty());
 }
 
 // --- indent guides ---
@@ -805,11 +912,8 @@ fn go_to_line_box_text_and_range_highlight() {
     let hl = fills(&scene, c.range_highlight);
     assert_eq!(hl.len(), 1);
     assert_eq!((hl[0].x, hl[0].y, hl[0].h), (cl, 5.0 * lh, lh));
-    assert!(
-        texts(&scene)
-            .iter()
-            .any(|t| t.text == "12" && t.color == c.foreground)
-    );
+    assert!(texts(&scene).iter().any(|t| t.text == "12"
+        && t.color == nuce_editor::colors::GotoBoxColors::from_theme(e.theme()).input_foreground));
     // the box is drawn after (over) everything else
     assert!(scene.commands().len() > plain.commands().len());
 }

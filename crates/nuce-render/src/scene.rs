@@ -1,5 +1,7 @@
 //! The flat scene API: everything is expressed in logical pixels.
 
+use std::ops::Range;
+
 /// An sRGB color with straight (non-premultiplied) alpha, 8 bits per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
@@ -66,6 +68,34 @@ impl TextStyle {
     }
 }
 
+/// The style of one byte range of a styled text run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // the four independent flags the spec defines
+pub struct SpanStyle {
+    pub color: Color,
+    /// Weight 700; the regular face when the family has no bold face.
+    pub bold: bool,
+    /// The family's italic style; the regular face when it has none.
+    pub italic: bool,
+    /// A line in `color` at the font's underline position.
+    pub underline: bool,
+    /// A line in `color` at half the x-height.
+    pub strikethrough: bool,
+}
+
+impl SpanStyle {
+    /// A plain span: `color`, no bold, italic or decorations.
+    pub const fn new(color: Color) -> Self {
+        Self {
+            color,
+            bold: false,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+        }
+    }
+}
+
 /// One draw command of a [`Scene`], in painter's order (see [`Scene::commands`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
@@ -80,6 +110,15 @@ pub enum Item {
         baseline: f32,
         text: String,
         style: TextStyle,
+    },
+    /// A text run with per-byte-range styles, shaped once. See [`Scene::styled_text`].
+    StyledText {
+        x: f32,
+        baseline: f32,
+        text: String,
+        family: String,
+        size: f32,
+        spans: Vec<(Range<usize>, SpanStyle)>,
     },
     Icon {
         code_point: char,
@@ -160,6 +199,37 @@ impl Scene {
         self
     }
 
+    /// A line of UTF-8 text with per-byte-range styles, shaped as one run starting at `x` on the
+    /// baseline `baseline` (logical pixels).
+    ///
+    /// `spans` must be sorted by start, non-overlapping, on char boundaries of `text`, and must
+    /// cover all of `text` (checked with `debug_assert!`). In release builds, bytes no span
+    /// covers are drawn in the first span's color, undecorated and in the regular face; with no
+    /// spans nothing is drawn.
+    pub fn styled_text(
+        &mut self,
+        x: f32,
+        baseline: f32,
+        text: &str,
+        family: &str,
+        size: f32,
+        spans: &[(Range<usize>, SpanStyle)],
+    ) -> &mut Self {
+        debug_assert!(
+            spans_are_valid(text, spans),
+            "styled_text spans must be sorted, non-overlapping, on char boundaries and cover the text"
+        );
+        self.items.push(Item::StyledText {
+            x,
+            baseline,
+            text: text.to_owned(),
+            family: family.to_owned(),
+            size,
+            spans: spans.to_vec(),
+        });
+        self
+    }
+
     /// A single codicon glyph (see [`crate::codicon`]) of the given size, centered in `bounds`.
     pub fn icon(&mut self, code_point: char, bounds: Rect, size: f32, color: Color) -> &mut Self {
         self.items.push(Item::Icon {
@@ -170,4 +240,15 @@ impl Scene {
         });
         self
     }
+}
+
+fn spans_are_valid(text: &str, spans: &[(Range<usize>, SpanStyle)]) -> bool {
+    let mut pos = 0;
+    for (r, _) in spans {
+        if r.start != pos || r.end < r.start || !text.is_char_boundary(r.end) {
+            return false;
+        }
+        pos = r.end;
+    }
+    pos == text.len()
 }

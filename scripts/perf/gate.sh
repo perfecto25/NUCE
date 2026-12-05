@@ -8,12 +8,19 @@
 #    first_frame_ms, gpu_init_ms
 # 3. launch `nuce` (empty workspace), sample RssAnon/VmRSS/RssFile 5 s after the first frame and
 #    the CPU time used over the following 5 idle seconds
-# 4. release run of the nuce-text large-file benchmark (name=value lines, tb_*)
-# 5. release run of the nuce-editor benchmark on the 100 MB reference file (name=value lines, ep_*)
-# 6. 3 warm-up + 10 measured runs of `nuce --measure-startup <100 MB reference file>`
-# 7. focused idle with a small file (NUCE_TEST_ASSUME_FOCUS=1): CPU time over 5 s and the frames
+# 4. 3 warm-up + 10 measured runs of `nuce --measure-startup <100 MB reference file>`
+# 5. 3 warm-up + 10 measured runs of `nuce --measure-startup <reference TypeScript file>` (the
+#    colorize fixture test.ts repeated to 50,000 lines, generated into the gate's temp dir)
+# 6. focused idle with a small file (NUCE_TEST_ASSUME_FOCUS=1): CPU time over 5 s and the frames
 #    presented in those 5 s (blink only); unfocused idle: frames presented in 2 s
-# 8. Markdown table to stdout (and appended to $GITHUB_STEP_SUMMARY when set); non-zero exit on any enforced violation
+# 7. one `nuce --measure-startup` run of a `--features counters` build (empty workspace, built into
+#    its own target dir `target/perf-counters`): the syntax and asset counters printed after the
+#    four spec lines must be 0
+# 8. release run of the nuce-text large-file benchmark (name=value lines, tb_*)
+# 9. release run of the nuce-editor benchmark on the 100 MB reference file (name=value lines, ep_*)
+# 10. release run of the nuce-editor syntax benchmarks on the reference TypeScript file (`sp_*`
+#    lines)
+# 11. Markdown table to stdout (and appended to $GITHUB_STEP_SUMMARY when set); non-zero exit on any enforced violation
 #
 # Budgets (enforced unless noted):
 #   app_ms median            < 60 ms   everywhere
@@ -23,6 +30,10 @@
 #   large-file budgets       see TB_BUDGETS below (crates/nuce-text/tests/large_file.rs, ~10 s)
 #   editor budgets           see EP_BUDGETS below (crates/nuce-editor/tests/editor_perf.rs)
 #   app_ms, 100 MB file arg  < 60 ms median (same method as the empty-workspace startup)
+#   app_ms, TypeScript file argument < 60 ms median (grammar loading happens after the first frame)
+#   syntax benchmarks        see SP_BUDGETS below (crates/nuce-editor/tests/syntax_perf.rs, ~30 s)
+#   startup counters         grammar parses, regex compiles, tokenizer threads, tokenize calls,
+#                            language registries, grammar and language-configuration lookups: 0
 #   focused idle CPU         < 250 ms over 5 s (small file, blink only)
 #   focused idle frames      <= 11 in 5 s (blink only); unfocused idle frames: 0 in 2 s
 #
@@ -39,8 +50,13 @@
 #                              case the large-file rows are omitted.
 #   PERF_GATE_EP_STUB=<file>   like PERF_GATE_TB_STUB for the editor benchmark (`ep_*` lines);
 #   PERF_GATE_EP_STUB_RC=<n>   its pretended exit status (default 0).
+#   PERF_GATE_SP_STUB=<file>   like PERF_GATE_TB_STUB for the syntax benchmarks (`sp_*` lines);
+#   PERF_GATE_SP_STUB_RC=<n>   its pretended exit status (default 0).
+#   PERF_GATE_COUNTERS_BIN=<path>  self-test hook: a `--features counters` binary to use instead of
+#                              building one.
 #   (PERF_GATE_STUB files also provide large_app_ms_runs, focus_cpu_ms, blink_frames and
-#   unfocused_frames.)
+#   unfocused_frames; optionally ts_app_ms_runs (default "40 41 42") and startup_counters, the
+#   counter lines of the counters build (default: all zero).)
 set -euo pipefail
 
 readonly WARMUP=3
@@ -56,6 +72,8 @@ readonly BUDGET_LARGE_APP_MS=60
 readonly BUDGET_FOCUS_CPU_MS=250
 readonly BUDGET_BLINK_FRAMES=11
 readonly BUDGET_UNFOCUSED_FRAMES=0
+readonly BUDGET_TS_APP_MS=60
+readonly TS_LINES=50000
 readonly LARGE_FILE_BYTES=$((100 * 1024 * 1024))
 readonly RUN_GAP_SECS=0.7
 
@@ -64,6 +82,24 @@ tmp="$(mktemp -d)"
 nuce_pid=""
 xvfb_pid=""
 large_dir=""
+
+# the counters that must be 0 at empty-workspace startup
+readonly ZERO_COUNTERS=(
+    syntax_grammar_parses
+    syntax_regex_compiles
+    syntax_tokenizer_threads
+    syntax_tokenize_calls
+    syntax_language_registries
+    asset_grammar_lookups
+    asset_language_configuration_lookups
+)
+# reported only: the theme include chain and the index files read by the theme loader
+readonly REPORTED_COUNTERS=(asset_theme_lookups asset_index_lookups)
+
+zero_counters() {
+    local c
+    for c in "${ZERO_COUNTERS[@]}" "${REPORTED_COUNTERS[@]}"; do echo "$c=0"; done
+}
 
 cleanup() {
     [[ -n "$nuce_pid" ]] && kill "$nuce_pid" 2>/dev/null || true
@@ -167,6 +203,8 @@ if [[ -n "${PERF_GATE_STUB:-}" ]]; then
     read -ra large_app_runs <<<"$large_app_ms_runs"
     # shellcheck disable=SC2154 # focus_cpu_ms, blink_frames, unfocused_frames come from the stub
     : "$focus_cpu_ms" "$blink_frames" "$unfocused_frames"
+    read -ra ts_app_runs <<<"${ts_app_ms_runs:-40 41 42}"
+    counters_out="${startup_counters:-$(zero_counters)}"
 else
     if [[ -n "${PERF_GATE_BIN:-}" ]]; then
         : # self-test: fake binary, no display needed
@@ -258,6 +296,23 @@ else
     rm -rf "$large_dir"
     large_dir=""
 
+    # spec: performance/lazy-syntax-loading-at-startup
+    # ---- TypeScript file argument: grammar loading and tokenizing must not delay the first frame.
+    # test.ts is the colorize fixture; repeating it to 50,000 lines gives the reference file.
+    ts_src="$root/crates/nuce-syntax/tests/data/colorize/fixtures/test.ts"
+    [[ -f "$ts_src" ]] || die "reference TypeScript fixture not found at $ts_src"
+    ts_file="$tmp/reference.ts"
+    awk -v n="$TS_LINES" '{ a[NR - 1] = $0 } END { for (i = 0; i < n; i++) print a[i % NR] }' "$ts_src" >"$ts_file"
+    [[ "$(wc -l <"$ts_file")" -eq "$TS_LINES" ]] || die "generated TypeScript reference file has the wrong line count"
+    ts_app_runs=()
+    for ((i = 0; i < WARMUP + RUNS; i++)); do
+        sleep "$RUN_GAP_SECS"
+        out="$(timeout 60 "$bin" --measure-startup "$ts_file")" || die "nuce --measure-startup <TypeScript file> failed or timed out (run $i)"
+        ((i < WARMUP)) && continue
+        validate_run "$out" "TypeScript file run $i"
+        ts_app_runs+=("$(sed -n 's/^app_ms=\([0-9]*\)$/\1/p' <<<"$out")")
+    done
+
     # ---- focused idle (small file, focus assumed): CPU over 5 s and frames presented in them
     small="$tmp/small.txt"
     printf 'hello nuce\nsecond line\n' >"$small"
@@ -291,6 +346,22 @@ else
     kill "$nuce_pid" 2>/dev/null || true
     wait "$nuce_pid" 2>/dev/null || true
     nuce_pid=""
+
+    # spec: performance/lazy-syntax-loading-at-startup
+    # spec: assets/embedded-assets-with-lazy-access
+    # ---- counters build, empty workspace: nothing syntax-related ran before the first frame.
+    # Only the `counters` feature build prints the extra lines; the normal binary is unchanged.
+    if [[ -n "${PERF_GATE_COUNTERS_BIN:-}" ]]; then
+        counters_bin="$PERF_GATE_COUNTERS_BIN"
+    elif [[ -n "${PERF_GATE_BIN:-}" ]]; then
+        counters_bin="$bin"
+    else
+        # A separate target dir keeps `release/nuce` the normal build.
+        counters_target="${PERF_GATE_COUNTERS_TARGET_DIR:-${CARGO_TARGET_DIR:-$root/target}/perf-counters}"
+        (cd "$root" && cargo build --release -p nuce --features counters --locked --target-dir "$counters_target") >&2
+        counters_bin="$counters_target/release/nuce"
+    fi
+    counters_out="$(timeout 30 "$counters_bin" --measure-startup)" || die "nuce --measure-startup (counters build) failed or timed out"
 fi
 
 ((blink_frames > 0)) || die "focused idle run reported 0 frames: frame reporting or the cursor blink is broken"
@@ -327,8 +398,22 @@ readonly EP_BUDGETS=(
     "ep_wrap_600_ms:6000:ms"
     "ep_wrap_600_max_call_us:16000:us"
 )
+# syntax benchmarks (crates/nuce-editor/tests/syntax_perf.rs), same format; heap: 24 MiB
+readonly SP_BUDGETS=(
+    "sp_colored_top_median_us:100000:us"
+    "sp_colored_middle_median_us:100000:us"
+    "sp_retokenize_median_us:16000:us"
+    "sp_edit_frame_median_us:4000:us"
+    "sp_edit_frame_max_us:16000:us"
+    "sp_full_ms:5000:ms"
+    "sp_full_frame_max_us:16000:us"
+    "sp_token_heap_bytes:25165824:bytes"
+)
 tb_out=""
 tb_rc=0
+sp_out=""
+sp_extra_names=() sp_extra_values=()
+sp_rc=0
 ep_out=""
 ep_rc=0
 if [[ -n "${PERF_GATE_TB_STUB:-}" ]]; then
@@ -354,9 +439,24 @@ elif [[ -z "${PERF_GATE_STUB:-}" && -z "${PERF_GATE_BIN:-}" ]]; then
     [[ -n "$ep_out" ]] || die "editor benchmark produced no metrics: $(tail -n 20 "$tmp/ep.err")"
 fi
 
+# spec: performance/time-to-colored-viewport
+# spec: performance/retokenization-latency
+# spec: performance/background-tokenization-throughput-and-memory
+if [[ -n "${PERF_GATE_SP_STUB:-}" ]]; then
+    sp_out="$(cat "$PERF_GATE_SP_STUB")"
+    sp_rc="${PERF_GATE_SP_STUB_RC:-0}"
+    echo "stubbed benchmark exit status $sp_rc" >"$tmp/sp.err"
+elif [[ -z "${PERF_GATE_STUB:-}" && -z "${PERF_GATE_BIN:-}" ]]; then
+    (cd "$root" && cargo test --release --locked -p nuce-editor --test syntax_perf -- \
+        --ignored --nocapture --test-threads=1) >"$tmp/sp.out" 2>"$tmp/sp.err" || sp_rc=$?
+    sp_out="$(grep -oE 'sp_[a-z0-9_]+=[0-9.]+' "$tmp/sp.out" || true)"
+    [[ -n "$sp_out" ]] || die "syntax benchmark produced no metrics: $(tail -n 20 "$tmp/sp.err")"
+fi
+
 tb_value() { sed -n "s/^$1=\\([0-9.]*\\)\$/\\1/p" <<<"$tb_out" | tail -n1; }
 
 large_app_ms="$(median "${large_app_runs[@]}")"
+ts_app_ms="$(median "${ts_app_runs[@]}")"
 app_ms="$(median "${app_runs[@]}")"
 first_frame_ms="$(median "${ff_runs[@]}")"
 gpu_init_ms="$(median "${gpu_runs[@]}")"
@@ -396,6 +496,23 @@ v_cpu=$((cpu_ms >= BUDGET_CPU_MS))
 
 v_large=$((large_app_ms >= BUDGET_LARGE_APP_MS))
 ((v_large)) && violations+=("app_ms median with a 100 MB file ${large_app_ms} ms $(cmp "$large_app_ms" "$BUDGET_LARGE_APP_MS") ${BUDGET_LARGE_APP_MS} ms budget")
+
+v_ts=$((ts_app_ms >= BUDGET_TS_APP_MS))
+((v_ts)) && violations+=("app_ms median with a TypeScript file ${ts_app_ms} ms $(cmp "$ts_app_ms" "$BUDGET_TS_APP_MS") ${BUDGET_TS_APP_MS} ms budget")
+
+# spec: performance/lazy-syntax-loading-at-startup
+counter_names=() counter_values=() counter_enforced=() counter_verdicts=()
+counter_value() { sed -n "s/^$1=\\([0-9]*\\)\$/\\1/p" <<<"$counters_out" | tail -n1; }
+for name in "${ZERO_COUNTERS[@]}" "${REPORTED_COUNTERS[@]}"; do
+    value="$(counter_value "$name")"
+    [[ -n "$value" ]] || die "the counters build did not report $name: $counters_out"
+    enforced=no over=0
+    if [[ " ${ZERO_COUNTERS[*]} " == *" $name "* ]]; then
+        enforced=yes
+        ((value != 0)) && over=1 && violations+=("startup counter $name ${value} > 0 (empty workspace must do no syntax work)")
+    fi
+    counter_names+=("$name") counter_values+=("$value") counter_enforced+=("$enforced") counter_verdicts+=("$over")
+done
 
 v_fcpu=$((focus_cpu_ms >= BUDGET_FOCUS_CPU_MS))
 ((v_fcpu)) && violations+=("focused idle CPU ${focus_cpu_ms} ms $(cmp "$focus_cpu_ms" "$BUDGET_FOCUS_CPU_MS") ${BUDGET_FOCUS_CPU_MS} ms budget (over ${IDLE_SECS} s)")
@@ -441,6 +558,33 @@ if [[ -n "$ep_out" ]]; then
     fi
 fi
 
+if [[ -n "$sp_out" ]]; then
+    sp_value() { sed -n "s/^$1=\\([0-9.]*\\)\$/\\1/p" <<<"$sp_out" | tail -n1; }
+    for entry in "${SP_BUDGETS[@]}"; do
+        IFS=: read -r name limit unit <<<"$entry"
+        value="$(sp_value "$name")"
+        [[ -n "$value" ]] || die "syntax benchmark did not report $name"
+        over="$(awk -v v="$value" -v b="$limit" 'BEGIN { print (v + 0 >= b + 0) ? 1 : 0 }')"
+        tb_names+=("$name") tb_values+=("$value") tb_limits+=("$limit") tb_units+=("$unit") tb_verdicts+=("$over")
+        if ((over)); then
+            rel="$(awk -v v="$value" -v b="$limit" 'BEGIN { print (v + 0 > b + 0) ? ">" : "≥" }')"
+            violations+=("$name ${value} ${unit} ${rel} ${limit} ${unit} budget")
+        fi
+    done
+    # every other sp_* line is reported, not enforced
+    while IFS='=' read -r name value; do
+        [[ -n "$name" ]] || continue
+        budgeted=0
+        for entry in "${SP_BUDGETS[@]}"; do
+            [[ "${entry%%:*}" == "$name" ]] && budgeted=1
+        done
+        ((budgeted)) || { sp_extra_names+=("$name"); sp_extra_values+=("$value"); }
+    done < <(awk -F= '!seen[$1]++ { print }' <<<"$sp_out")
+    if ((sp_rc != 0)) && ! printf '%s\n' "${violations[@]}" | grep -q '^sp_'; then
+        die "syntax benchmark failed (exit status $sp_rc): $(tail -n 20 "$tmp/sp.err")"
+    fi
+fi
+
 report() {
     echo "## Nuce performance gate"
     echo
@@ -456,16 +600,28 @@ report() {
     echo "| RssFile | $(kib_to_mib "$rss_file_kib") MiB | - | no (report only) | reported |"
     echo "| idle CPU (${IDLE_SECS} s) | ${cpu_ms} ms | < ${BUDGET_CPU_MS} ms | yes | $(verdict "$v_cpu") |"
     echo "| app_ms with a 100 MB file argument (median of ${#large_app_runs[@]}) | ${large_app_ms} ms | < ${BUDGET_LARGE_APP_MS} ms | yes | $(verdict "$v_large") |"
+    echo "| app_ms with a TypeScript file argument (median of ${#ts_app_runs[@]}) | ${ts_app_ms} ms | < ${BUDGET_TS_APP_MS} ms | yes | $(verdict "$v_ts") |"
+    for i in "${!counter_names[@]}"; do
+        if [[ "${counter_enforced[i]}" == yes ]]; then
+            echo "| startup counter ${counter_names[i]} | ${counter_values[i]} | 0 | yes | $(verdict "${counter_verdicts[i]}") |"
+        else
+            echo "| startup counter ${counter_names[i]} | ${counter_values[i]} | - | no (report only) | reported |"
+        fi
+    done
     echo "| focused idle CPU, small file (${IDLE_SECS} s) | ${focus_cpu_ms} ms | < ${BUDGET_FOCUS_CPU_MS} ms | yes | $(verdict "$v_fcpu") |"
     echo "| focused idle frames (blink only, ${IDLE_SECS} s) | ${blink_frames} | <= ${BUDGET_BLINK_FRAMES} | yes | $(verdict "$v_blink") |"
     echo "| unfocused idle frames (${UNFOCUSED_SECS} s) | ${unfocused_frames} | ${BUDGET_UNFOCUSED_FRAMES} | yes | $(verdict "$v_unf") |"
     for i in "${!tb_names[@]}"; do
         echo "| ${tb_names[i]} | ${tb_values[i]} ${tb_units[i]} | < ${tb_limits[i]} ${tb_units[i]} | yes | $(verdict "${tb_verdicts[i]}") |"
     done
+    for i in "${!sp_extra_names[@]}"; do
+        echo "| ${sp_extra_names[i]} | ${sp_extra_values[i]} | - | no (report only) | reported |"
+    done
     echo
     echo "app_ms runs: ${app_runs[*]}  "
     echo "first_frame_ms runs: ${ff_runs[*]}  "
-    echo "app_ms runs (100 MB file): ${large_app_runs[*]}"
+    echo "app_ms runs (100 MB file): ${large_app_runs[*]}  "
+    echo "app_ms runs (TypeScript file): ${ts_app_runs[*]}"
     if ((${#violations[@]})); then
         echo
         echo "**Budget violations**"

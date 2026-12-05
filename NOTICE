@@ -33,6 +33,12 @@ of the upstream font; the Arabic font was first instanced at its default weight 
 - NotoSans-Regular-subset.ttf, NotoSansMono-Regular-subset.ttf
   Noto Sans / Noto Sans Mono, Copyright 2022 The Noto Project Authors
   (https://github.com/notofonts/latin-greek-cyrillic). SIL Open Font License 1.1.
+- NotoSansMono-Bold-subset.ttf, NotoSans-Bold-subset.ttf
+  Noto Sans Mono Bold / Noto Sans Bold, Copyright 2022 The Noto Project Authors
+  (https://github.com/notofonts/latin-greek-cyrillic). SIL Open Font License 1.1.
+- NotoSans-Italic-subset.ttf, NotoSans-BoldItalic-subset.ttf
+  Noto Sans Italic / Noto Sans Bold Italic, Copyright 2022 The Noto Project Authors
+  (https://github.com/notofonts/latin-greek-cyrillic). SIL Open Font License 1.1.
 - extra/NotoSansArabic-Regular-subset.ttf
   Noto Sans Arabic, Copyright 2022 The Noto Project Authors
   (https://github.com/notofonts/arabic). SIL Open Font License 1.1.
@@ -44,3 +50,122 @@ of the upstream font; the Arabic font was first instanced at its default weight 
 
 License texts: crates/nuce-render/tests/golden/fonts/OFL-1.1.txt (SIL Open Font License 1.1,
 https://openfontlicense.org) and crates/nuce-render/tests/golden/fonts/LICENSE-Apache-2.0.txt.
+
+BEGIN GENERATED SECTION: vscode-data (tools/import-vscodium; do not edit by hand)
+
+VS Code built-in grammars, language data and themes
+---------------------------------------------------
+Vendored from the built-in extensions folder of VS Code 1.149.0 (commit fd90a6deb021003d28f232fd2199a70348aa3d28),
+https://github.com/microsoft/vscode (MIT License, Copyright (c) Microsoft Corporation), under
+crates/nuce-assets/data/. Grammars are unmodified apart from plist-to-JSON conversion and
+minification; language configurations and themes apart from JSONC-to-JSON normalization.
+Embedded in the binary by the nuce-assets crate. Test data under crates/nuce-syntax/tests/data/
+comes from VS Code and vscode-textmate (MIT, Copyright (c) Microsoft Corporation) and is not
+shipped in release binaries. Each grammar's upstream, license and copyright are recorded in
+crates/nuce-assets/data/licenses.json. Full license texts and required upstream notices:
+
+- crates/nuce-assets/data/licenses/NOTICE-language-docker.txt (upstream NOTICE of language-docker (Apache-2.0))
+- crates/nuce-assets/data/licenses/apache-2-0.txt (Apache-2.0 license text)
+- crates/nuce-assets/data/licenses/bsd.txt (BSD license text)
+- crates/nuce-assets/data/licenses/mit.txt (MIT license text)
+- crates/nuce-assets/data/licenses/mit-license.txt (MIT License license text)
+- crates/nuce-assets/data/licenses/textmate-bundle-license.txt (TextMate Bundle License license text)
+
+Grammars by license:
+
+License: Apache-2.0 (1 grammar)
+- source.dockerfile: https://github.com/moby/moby; Copyright 2013-2018 Docker, Inc.
+
+License: BSD (1 grammar)
+- source.dart: https://github.com/dart-lang/dart-syntax-highlight; Copyright 2020, the Dart project authors.
+
+License: MIT (67 grammars)
+- documentation.injection.js.jsx: https://github.com/microsoft/TypeScript-TmLanguage; Copyright (c) Microsoft Corporation
+- documentation.injection.ts: https://github.com/microsoft/TypeScript-TmLanguage; Copyright (c) Microsoft Corporation
+- markdown.math.block: https://github.com/James-Yu/LaTeX-Workshop; Copyright (c) 2016 James Yu
+- markdown.math.codeblock: https://github.com/James-Yu/LaTeX-Workshop; Copyright (c) 2016 James Yu
+- markdown.math.inline: https://github.com/James-Yu/LaTeX-Workshop; Copyright (c) 2016 James Yu
+- source.batchfile: https://github.com/mmims/language-batchfile; Copyright (c) 2021 Michael Mims
+- source.c: https://github.com/jeff-hykin/better-c-syntax; Copyright (c) 2019 Jeff Hykin
+- source.clojure: https://github.com/atom/language-clojure; Copyright (c) 2014 GitHub Inc.
+- source.coffee: https://github.com/atom/language-coffee-script; Copyright (c) 2014 GitHub Inc.
+- source.cpp: https://github.com/jeff-hykin/better-cpp-syntax; Copyright (c) 2019 Jeff Hykin
+- source.cpp.embedded.latex: https://github.com/jlelong/vscode-latex-basics; Copyright (c) vscode-latex-basics authors
+- source.cpp.embedded.macro: https://github.com/jeff-hykin/better-cpp-syntax; Copyright (c) 2019 Jeff Hykin
+- source.cs: https://github.com/dotnet/csharp-tmLanguage; Copyright (c) 2016 .NET Foundation
+- source.css.less: https://github.com/radium-v/Better-Less; Copyright (c) 2017 John Kreitlow
+- source.css.scss: https://github.com/atom/language-sass; Copyright (c) 2014 GitHub Inc.
+- source.cuda-cpp: https://github.com/NVIDIA/cuda-cpp-grammar; Copyright 2021 NVIDIA Corporation
+- source.fsharp: https://github.com/ionide/ionide-fsgrammar; Copyright (c) 2015 Krzysztof Cieslak
+- source.go: https://github.com/worlpaker/go-syntax; Copyright (c) 2023 Furkan Ozalp
+- source.hlsl: https://github.com/tgjones/shaders-tmLanguage; Copyright (c) 2017 Tim Jones
+- source.ignore: https://github.com/microsoft/vscode; Copyright (c) Microsoft Corporation
+- source.java: https://github.com/redhat-developer/vscode-java; Copyright (c) 2014 GitHub Inc.
+- source.js: https://github.com/microsoft/TypeScript-TmLanguage; Copyright (c) Microsoft Corporation
+- source.js.jsx: https://github.com/microsoft/TypeScript-TmLanguage; Copyright (c) Microsoft Corporation
+- source.json: https://github.com/microsoft/vscode-JSON.tmLanguage; Copyright (c) 2015 simonzack, zertosh, benvie
+- source.json.comments: https://github.com/microsoft/vscode-JSON.tmLanguage; Copyright (c) 2015 simonzack, zertosh, benvie
+- source.json.comments.snippets: https://github.com/jeff-hykin/better-snippet-syntax; Copyright (c) 2019 Jeff Hykin
+- source.json.lines: https://github.com/microsoft/vscode-JSON.tmLanguage; Copyright (c) 2015 simonzack, zertosh, benvie
+- source.julia: https://github.com/JuliaEditorSupport/atom-language-julia; Copyright (c) 2015 JuliaEditorSupport and contributors
+- source.objc: https://github.com/jeff-hykin/better-objc-syntax; Copyright (c) 2019 Jeff Hykin
+- source.objcpp: https://github.com/jeff-hykin/better-objcpp-syntax; Copyright (c) 2019 Jeff Hykin
+- source.php: https://github.com/KapitanOczywisty/language-php; Copyright (c) 2014 GitHub Inc.
+- source.powershell: https://github.com/PowerShell/EditorSyntax; Copyright (c) Microsoft Corporation
+- source.python: https://github.com/MagicStack/MagicPython; Copyright (c) 2015-present MagicStack Inc.  http://magic.io
+- source.r: https://github.com/REditorSupport/vscode-R-syntax; Copyright (c) 2025 REditorSupport
+- source.regexp.python: https://github.com/MagicStack/MagicPython; Copyright (c) 2015-present MagicStack Inc.  http://magic.io
+- source.rst: https://github.com/trond-snekvik/vscode-rst; Copyright 2021 Trond Snekvik
+- source.rust: https://github.com/dustypomerleau/rust-syntax; Copyright (c) 2020 Dustin Pomerleau
+- source.sassdoc: https://github.com/atom/language-sass; Copyright (c) 2014 GitHub Inc.
+- source.shaderlab: https://github.com/tgjones/shaders-tmLanguage; Copyright (c) 2017 Tim Jones
+- source.shell: https://github.com/jeff-hykin/better-shell-syntax; Copyright (c) 2019 Jeff Hykin
+- source.sql: https://github.com/microsoft/vscode-mssql; Copyright (c) Microsoft Corporation
+- source.swift: https://github.com/jtbandes/swift-tmlanguage; Copyright 2023 Jacob Bandes-Storch
+- source.ts: https://github.com/microsoft/TypeScript-TmLanguage; Copyright (c) Microsoft Corporation
+- source.tsx: https://github.com/microsoft/TypeScript-TmLanguage; Copyright (c) Microsoft Corporation
+- source.yaml: https://github.com/RedCMD/YAML-Syntax-Highlighter; Copyright 2024 RedCMD
+- source.yaml.1.0: https://github.com/RedCMD/YAML-Syntax-Highlighter; Copyright 2024 RedCMD
+- source.yaml.1.1: https://github.com/RedCMD/YAML-Syntax-Highlighter; Copyright 2024 RedCMD
+- source.yaml.1.2: https://github.com/RedCMD/YAML-Syntax-Highlighter; Copyright 2024 RedCMD
+- source.yaml.1.3: https://github.com/RedCMD/YAML-Syntax-Highlighter; Copyright 2024 RedCMD
+- source.yaml.embedded: https://github.com/RedCMD/YAML-Syntax-Highlighter; Copyright 2024 RedCMD
+- text.bibtex: https://github.com/jlelong/vscode-latex-basics; Copyright (c) vscode-latex-basics authors
+- text.git-commit: https://github.com/walles/git-commit-message-plus; Copyright (c) 2023 Johan Walles <johan.walles@gmail.com>
+- text.git-rebase: https://github.com/textmate/git.tmbundle; Copyright (c) 2008 Tim Harper
+- text.html.cshtml: https://github.com/dotnet/roslyn; Copyright (c) .NET Foundation and Contributors
+- text.html.handlebars: https://github.com/daaain/Handlebars; Copyright (c) daaain/Handlebars project authors
+- text.html.markdown: https://github.com/microsoft/vscode-markdown-tm-grammar; Copyright (c) Microsoft 2018
+    derived from: https://github.com/textmate/markdown.tmbundle (TextMate Bundle License); Copyright (c) markdown.tmbundle authors
+- text.html.markdown.math: https://github.com/James-Yu/LaTeX-Workshop; Copyright (c) 2016 James Yu
+- text.html.markdown.prompt: https://github.com/microsoft/vscode; Copyright (c) Microsoft Corporation
+- text.html.php: https://github.com/KapitanOczywisty/language-php; Copyright (c) 2014 GitHub Inc.
+- text.log: https://github.com/emilast/vscode-logfile-highlighter; Copyright (c) 2015 emilast
+- text.pug: https://github.com/davidrios/pug-tmbundle; Copyright (c) 2016 David Rios
+- text.searchResult: https://github.com/microsoft/vscode; Copyright (c) Microsoft Corporation
+- text.tex: https://github.com/jlelong/vscode-latex-basics; Copyright (c) vscode-latex-basics authors
+- text.tex.latex: https://github.com/jlelong/vscode-latex-basics; Copyright (c) vscode-latex-basics authors
+- text.tex.markdown_latex_combined: https://github.com/jlelong/vscode-latex-basics; Copyright (c) vscode-latex-basics authors
+- text.xml: https://github.com/atom/language-xml; Copyright (c) 2014 GitHub Inc.
+- text.xml.xsl: https://github.com/atom/language-xml; Copyright (c) 2014 GitHub Inc.
+
+License: MIT License (3 grammars)
+- source.css: https://github.com/microsoft/vscode-css; Copyright (c) Microsoft Corporation.
+- source.dotenv: https://github.com/dotenv-org/dotenv-vscode; Copyright (c) 2022 Scott Motte
+- source.ruby: https://github.com/Shopify/ruby-lsp; Copyright (c) 2022-present, Shopify Inc.
+
+License: TextMate Bundle License (12 grammars)
+- source.asp.vb.net: https://github.com/textmate/asp.vb.net.tmbundle; Copyright (c) textmate-asp.vb.net.tmbundle project authors
+- source.c.platform: https://github.com/textmate/c.tmbundle; Copyright (c) textmate-c.tmbundle authors
+- source.diff: https://github.com/textmate/diff.tmbundle; Copyright (c) textmate-diff.tmbundle project authors
+- source.groovy: https://github.com/textmate/groovy.tmbundle; Copyright (c) textmate-groovy.tmbundle project authors
+- source.ini: https://github.com/textmate/ini.tmbundle; Copyright (c) textmate-ini.tmbundle project authors
+- source.js.regexp: https://github.com/textmate/javascript.tmbundle; Copyright (c) textmate-javascript.tmbundle project authors
+- source.lua: https://github.com/sumneko/lua.tmbundle; Copyright (c) sumneko-lua.tmbundle project authors
+- source.makefile: https://github.com/fadeevab/make.tmbundle; Copyright (c) textmate-make.tmbundle project authors
+- source.perl: https://github.com/textmate/perl.tmbundle; Copyright (c) textmate-perl.tmbundle project authors
+- source.perl.6: https://github.com/textmate/perl.tmbundle; Copyright (c) textmate-perl.tmbundle project authors
+- text.html.basic: https://github.com/textmate/html.tmbundle; Copyright (c) textmate-html.tmbundle project authors
+- text.html.derivative: https://github.com/textmate/html.tmbundle; Copyright (c) textmate-html.tmbundle project authors
+
+END GENERATED SECTION: vscode-data

@@ -1,0 +1,23 @@
+[package]
+name = "nuce-syntax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "TextMate tokenization, themes and language identification for Nuce"
+
+[features]
+# Count grammar parses, regex compiles and tokenizer worker threads (for tests and
+# `nuce --measure-startup`).
+counters = []
+
+[dependencies]
+nuce-assets = { path = "../nuce-assets" }
+nuce-text = { path = "../nuce-text" }
+onig.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

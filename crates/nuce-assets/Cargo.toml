@@ -1,0 +1,18 @@
+[package]
+name = "nuce-assets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Vendored VS Code grammars, language data and themes, embedded as static bytes"
+
+[features]
+# Count lookups per category (for tests and `nuce --measure-startup`).
+counters = []
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

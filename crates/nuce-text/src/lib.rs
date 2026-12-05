@@ -14,6 +14,6 @@ pub use buffer::{EditError, TextBuffer, VsPosition};
 pub use changes::LineEdit;
 pub use clipboard::ClipboardData;
 pub use codec::{Decoded, Encoding, Eol};
-pub use edit::{Document, EditOperationType};
+pub use edit::{ContentChangeBatch, Document, EditOperationType};
 pub use position::{Position, Range, Selection};
 pub use selection::Selections;

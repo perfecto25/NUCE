@@ -1,7 +1,7 @@
 //! Offscreen pixel tests (need a GPU adapter; skipped without one, a failure when `CI` is set)
 //! and the golden image.
 //!
-//! The golden lives in `tests/golden/editor_default.png`. Regenerate it with
+//! The goldens live in `tests/golden/` (`editor_default.png`, `editor_rust_highlighted.png`). Regenerate it with
 //! `NUCE_UPDATE_GOLDENS=1 cargo test -p nuce-editor --test pixels` and inspect the PNG. It is
 //! rendered on a software adapter (Mesa lavapipe) with only the bundled Droid Sans Mono, and
 //! compared with +-2 per channel and at most 0.1% of pixels beyond that. It is only compared on
@@ -36,6 +36,26 @@ fn render(r: &mut Renderer, e: &mut Editor, size: (u32, u32), scale: f64) -> Ima
 
 fn editor_for(r: &mut Renderer, text: &str, size: (f64, f64)) -> Editor {
     editor(text, options(), size, 1.0, r.fonts())
+}
+
+/// `color` drawn over an opaque `background` (straight alpha blend, rounded).
+fn over(color: nuce_render::Color, background: nuce_render::Color) -> [u8; 4] {
+    let a = f64::from(color.a) / 255.0;
+    let mix = |s: u8, d: u8| {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let v = (f64::from(s) * a + f64::from(d) * (1.0 - a)).round() as u8;
+        v
+    };
+    [
+        mix(color.r, background.r),
+        mix(color.g, background.g),
+        mix(color.b, background.b),
+        255,
+    ]
+}
+
+fn near(a: [u8; 4], b: [u8; 4]) -> bool {
+    a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2)
 }
 
 fn round(v: f64) -> u32 {
@@ -89,7 +109,10 @@ fn single_line_selection_pixels() {
     // The scenario excludes the cursor bar at the active end: the bar straddles the boundary,
     // so it covers the last selected pixel column (`to - 1`).
     for x in from..to - 1 {
-        assert_eq!(img.pixel(x, 0), rgba(c.selection), "selected x={x}");
+        assert!(
+            near(img.pixel(x, 0), over(c.selection, c.background)),
+            "selected x={x}"
+        );
     }
     for x in round(cl)..from {
         assert_eq!(img.pixel(x, 0), rgba(c.background), "over `h` x={x}");
@@ -111,9 +134,11 @@ fn inactive_selection_pixels() {
     let img = render(&mut r, &mut e, (300, 100), 1.0);
     let (cl, sw) = (e.layout().content_left, e.metrics().space_width);
     for x in round(cl + sw)..round(cl + 4.0 * sw) {
-        assert_eq!(
-            img.pixel(x, 0),
-            rgba(e.colors().inactive_selection),
+        assert!(
+            near(
+                img.pixel(x, 0),
+                over(e.colors().inactive_selection, e.colors().background)
+            ),
             "x={x}"
         );
     }
@@ -136,13 +161,16 @@ fn selection_covers_the_line_break_pixels() {
         e.metrics().space_width,
         round(e.metrics().line_height),
     );
-    let sel = rgba(e.colors().selection);
+    let sel = over(e.colors().selection, e.colors().background);
     // line 0: `b` and just past the end of the line
-    assert_eq!(img.pixel(round(cl + sw), 0), sel);
-    assert_eq!(img.pixel(round(cl + 2.0 * sw), 0), sel, "the line break");
+    assert!(near(img.pixel(round(cl + sw), 0), sel));
+    assert!(
+        near(img.pixel(round(cl + 2.0 * sw), 0), sel),
+        "the line break"
+    );
     // line 1: `c` only
-    assert_eq!(img.pixel(round(cl), lh), sel);
-    assert_ne!(img.pixel(round(cl + sw) + 1, lh), sel);
+    assert!(near(img.pixel(round(cl), lh), sel));
+    assert!(!near(img.pixel(round(cl + sw) + 1, lh), sel));
 }
 
 // spec: editor-view/current-line-highlight
@@ -151,7 +179,14 @@ fn current_line_border_rows() {
     let Some(mut r) = common::renderer() else {
         return;
     };
-    let mut e = editor_for(&mut r, "a\nb\nc\nd\ne", (400.0, 200.0));
+    let mut e = common::editor_themed(
+        "a\nb\nc\nd\ne",
+        options(),
+        (400.0, 200.0),
+        1.0,
+        r.fonts(),
+        "Dark Modern",
+    );
     e.document_mut()
         .set_selections(&[Selection::cursor(Position::new(2, 0))], 0);
     let img = render(&mut r, &mut e, (400, 200), 1.0);
@@ -159,7 +194,7 @@ fn current_line_border_rows() {
         round(e.layout().content_left),
         round(e.metrics().line_height),
     );
-    let border = rgba(e.colors().line_highlight_border);
+    let border = rgba(e.colors().line_highlight_border.unwrap());
     // skip the cursor bar at the left edge and the side borders at the left and right edges
     for x in cl + 3..390 {
         for y in [2 * lh, 2 * lh + 1, 3 * lh - 2, 3 * lh - 1] {
@@ -173,6 +208,30 @@ fn current_line_border_rows() {
     }
     // the gutter is not part of the content area
     assert_ne!(img.pixel(cl - 1, 2 * lh), border);
+}
+
+// spec: editor-view/current-line-highlight
+#[test]
+fn current_line_background_pixels_in_dark_2026() {
+    let Some(mut r) = common::renderer() else {
+        return;
+    };
+    let mut e = editor_for(&mut r, "a\nb\nc\nd\ne", (400.0, 200.0));
+    e.document_mut()
+        .set_selections(&[Selection::cursor(Position::new(2, 0))], 0);
+    let img = render(&mut r, &mut e, (400, 200), 1.0);
+    let (cl, lh) = (
+        round(e.layout().content_left),
+        round(e.metrics().line_height),
+    );
+    let fill = [0x24, 0x25, 0x26, 0xFF];
+    // past the glyph `c` and the cursor bar
+    for x in cl + 40..390 {
+        for y in 2 * lh..3 * lh {
+            assert_eq!(img.pixel(x, y), fill, "({x},{y})");
+        }
+        assert_eq!(img.pixel(x, lh), rgba(e.colors().background));
+    }
 }
 
 const SAMPLE: &str = "\
@@ -263,8 +322,28 @@ fn golden_default_editor() {
     let img = render(&mut r, &mut e, (480, 260), 1.0);
     // not blank: selection, guide and gutter colors are all present
     let c = e.colors();
-    let has = |color| img.pixels().any(|p| p == rgba(color));
+    let has = |color| {
+        let want = over(color, c.background);
+        img.pixels().any(|p| near(p, want))
+    };
     assert!(has(c.selection) && has(c.indent_guide_active) && has(c.indent_guide));
     assert!(has(c.line_number) && has(c.line_number_active));
     compare("editor_default", &img);
+}
+
+// spec: editor-view/editor-colors-from-the-color-theme
+#[test]
+fn golden_highlighted_rust() {
+    let Some(mut r) = common::software_renderer() else {
+        return;
+    };
+    let text = include_str!("../../nuce-syntax/tests/data/colorize/fixtures/test.rs");
+    let mut e = common::syntax_editor(text, "rust", options(), (560.0, 290.0), r.fonts(), true);
+    let img = render(&mut r, &mut e, (560, 290), 1.0);
+    // keyword, function and string colors from Dark 2026 are all on screen
+    let has = |c: [u8; 4]| img.pixels().any(|p| p == c);
+    assert!(has([0x56, 0x9C, 0xD6, 0xFF]), "keyword blue");
+    assert!(has([0xD2, 0xA8, 0xFF, 0xFF]), "function color");
+    assert!(has([0xA5, 0xD6, 0xFF, 0xFF]), "string color");
+    compare("editor_rust_highlighted", &img);
 }

@@ -169,6 +169,10 @@ impl Editor {
             self.scale,
             (&family, px),
             v,
+            self.tokens.as_ref().map(|tokens| paint::Syntax {
+                tokens,
+                theme: &self.theme,
+            }),
         );
         let x0 = self.layout.content_left - self.scroll.left()
             + f64::from(indent) * self.metrics.space_width;
