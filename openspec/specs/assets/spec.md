@@ -1,7 +1,7 @@
 # assets Specification
 
 ## Purpose
-TBD - created by archiving change add-syntax-highlighting. Update Purpose after archive.
+Defines how Nuce vendors and embeds VS Code's built-in data: the `tools/import-vscodium` import of a pinned VS Code release's TextMate grammars, language contributions, language configurations and default color themes; embedding that data in the binary and handing it out lazily on request; and recording third-party attribution and license texts. Reusing VS Code's own data, instead of reinventing it, is what makes languages and colors match VS Code, and the later settings, keybindings and theme features build on the same pipeline.
 
 ## Requirements
 
