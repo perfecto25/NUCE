@@ -1074,7 +1074,7 @@ dependencies = [
 
 [[package]]
 name = "nuce"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "nuce-assets",
@@ -1088,14 +1088,14 @@ dependencies = [
 
 [[package]]
 name = "nuce-assets"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "nuce-editor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nuce-platform",
  "nuce-render",
@@ -1107,7 +1107,7 @@ dependencies = [
 
 [[package]]
 name = "nuce-platform"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arboard",
  "lexopt",
@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "nuce-render"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bytemuck",
  "core-text",
@@ -1131,7 +1131,7 @@ dependencies = [
 
 [[package]]
 name = "nuce-syntax"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nuce-assets",
  "nuce-text",
@@ -1142,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "nuce-text"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ropey",
  "unicode-segmentation",
