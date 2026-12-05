@@ -1,7 +1,7 @@
 # syntax-highlighting Specification
 
 ## Purpose
-TBD - created by archiving change add-syntax-highlighting. Update Purpose after archive.
+Defines how Nuce colors source text the way VS Code does: language identification (file name, file-name pattern, extension, first line), a TextMate engine ported from `vscode-textmate` with the same rule, injection and embedded-language semantics, color themes and their token-color matching, and background tokenization on a worker with VS Code's limits, edit rebasing and viewport-first heuristics. Using the same grammars, themes and matching rules gives identical token colors, and later language features (brackets, comments, language mode) build on the language and token information defined here.
 
 ## Requirements
 
