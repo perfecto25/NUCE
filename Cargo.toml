@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/nuce-platform", "crates/nuce-render", "crates/nuce-text", "crates/nuce-editor", "crates/nuce-assets", "crates/nuce-syntax", "apps/nuce"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/perfecto25/NUCE"

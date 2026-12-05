@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0](https://github.com/perfecto25/nuce/compare/v0.2.0...v0.3.0) (2026-12-05)
+
+
+### Features
+
+* **editor-view:** add editor view with cursors, word wrap, scrolling, mouse, go to line and file opening ([#7](https://github.com/perfecto25/nuce/issues/7)) ([5c2a0ff](https://github.com/perfecto25/nuce/commit/5c2a0ff2103515bb5ce91d5053e9e62cc2a0ca84))
+* **syntax-highlighting:** add textmate highlighting with vs code grammars and themes ([#9](https://github.com/perfecto25/nuce/issues/9)) ([1c8008a](https://github.com/perfecto25/nuce/commit/1c8008a0ddaf5d51324866cfd336bf472f53278f))
+
+
+### Documentation
+
+* **openspec:** add purpose for assets and syntax-highlighting specs ([#10](https://github.com/perfecto25/nuce/issues/10)) ([f51b911](https://github.com/perfecto25/nuce/commit/f51b911ef8dd3f4d50e936bb05d87e81483cde64))
+
 ## [0.2.0](https://github.com/perfecto25/NUCE/compare/v0.1.0...v0.2.0) (2026-12-03)
 
 
