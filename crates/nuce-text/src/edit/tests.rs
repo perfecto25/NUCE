@@ -831,3 +831,186 @@ fn line_edits_follow_typing_paste_and_undo() {
         ]
     );
 }
+
+// --- content changes ---
+
+/// Replays each batch on the text before it and checks that it yields the batch's own
+/// `buffer_after`; returns the text after the last batch.
+fn replay(before: &str, eol: Eol, batches: &[ContentChangeBatch]) -> String {
+    let mut text = before.to_owned();
+    for b in batches {
+        let mut buf = TextBuffer::from_text(&text, eol);
+        buf.apply_edits(&b.edits)
+            .expect("recorded edits are valid in the pre-batch coordinates");
+        assert_eq!(buf.text(), b.buffer_after.text());
+        text = buf.text();
+    }
+    text
+}
+
+fn recording(text: &str) -> Document {
+    let mut d = doc(text);
+    d.enable_content_changes();
+    d
+}
+
+#[test]
+fn content_changes_are_off_unless_enabled() {
+    let mut d = doc("ab");
+    cursors(&mut d, &[(0, 1)]);
+    d.type_text("x");
+    assert!(d.take_content_changes().is_empty());
+    d.enable_content_changes();
+    d.type_text("y");
+    assert_eq!(d.take_content_changes().len(), 1);
+    assert!(d.take_content_changes().is_empty());
+}
+
+#[test]
+fn content_changes_of_typing_with_several_cursors() {
+    let mut d = recording("ab\ncd\nef");
+    cursors(&mut d, &[(0, 1), (1, 1), (2, 1)]);
+    d.type_text("x");
+    let batches = d.take_content_changes();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(
+        batches[0].edits,
+        [
+            (Range::new(p(0, 1), p(0, 1)), "x".to_owned()),
+            (Range::new(p(1, 1), p(1, 1)), "x".to_owned()),
+            (Range::new(p(2, 1), p(2, 1)), "x".to_owned()),
+        ]
+    );
+    assert_eq!(batches[0].buffer_after.text(), "axb\ncxd\nexf");
+    assert_eq!(replay("ab\ncd\nef", Eol::Lf, &batches), "axb\ncxd\nexf");
+}
+
+#[test]
+fn content_changes_use_validated_ranges_and_the_buffer_eol() {
+    let mut d = Document::from_text("ab\r\ncd", Eol::CrLf);
+    d.enable_content_changes();
+    d.set_selections(&[Selection::new(p(0, 1), p(1, 1))], 0);
+    d.paste(&ClipboardData::plain("x\ny".to_owned()));
+    let batches = d.take_content_changes();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(
+        batches[0].edits,
+        [(Range::new(p(0, 1), p(1, 1)), "x\r\ny".to_owned())]
+    );
+    assert_eq!(batches[0].buffer_after.text(), "ax\r\nyd");
+}
+
+#[test]
+fn content_changes_of_delete_cut_and_paste() {
+    let mut d = recording("hello world\nsecond");
+    cursors(&mut d, &[(0, 5)]);
+    d.delete_left();
+    d.delete_right();
+    d.set_selections(&[Selection::new(p(1, 0), p(1, 3))], 0);
+    let clip = d.cut();
+    d.paste(&clip);
+    let batches = d.take_content_changes();
+    assert_eq!(batches.len(), 4);
+    assert_eq!(
+        batches[0].edits,
+        [(Range::new(p(0, 4), p(0, 5)), String::new())]
+    );
+    assert_eq!(
+        batches[2].edits,
+        [(Range::new(p(1, 0), p(1, 3)), String::new())]
+    );
+    assert_eq!(
+        batches[3].edits,
+        [(Range::new(p(1, 0), p(1, 0)), "sec".to_owned())]
+    );
+    assert_eq!(replay("hello world\nsecond", Eol::Lf, &batches), d.text());
+}
+
+#[test]
+fn content_changes_of_undo_and_redo() {
+    let mut d = recording("ab\ncd");
+    cursors(&mut d, &[(0, 1), (1, 1)]);
+    d.type_text("x");
+    d.type_text("y");
+    let typed = d.take_content_changes();
+    assert_eq!(typed.len(), 2);
+    let after_typing = replay("ab\ncd", Eol::Lf, &typed);
+    assert_eq!(after_typing, "axyb\ncxyd");
+
+    // one undo group made of two batches: two batches back, each replayable in turn
+    assert!(d.undo());
+    let undone = d.take_content_changes();
+    assert_eq!(undone.len(), 2);
+    assert_eq!(replay(&after_typing, Eol::Lf, &undone), "ab\ncd");
+    assert_eq!(d.text(), "ab\ncd");
+
+    assert!(d.redo());
+    let redone = d.take_content_changes();
+    assert_eq!(redone.len(), 2);
+    assert_eq!(replay("ab\ncd", Eol::Lf, &redone), after_typing);
+    assert_eq!(d.text(), after_typing);
+}
+
+#[test]
+fn eol_changes_record_no_content_change() {
+    let mut d = recording("ab\ncd");
+    d.set_eol(Eol::CrLf);
+    assert!(d.undo());
+    assert!(d.redo());
+    assert!(d.take_content_changes().is_empty());
+    // the line count a consumer tracks is untouched
+    assert_eq!(d.buffer().line_count(), 2);
+}
+
+#[test]
+fn noop_edits_record_nothing() {
+    let mut d = recording("ab");
+    cursors(&mut d, &[(0, 0)]);
+    d.delete_left();
+    assert!(d.take_content_changes().is_empty());
+}
+
+// spec: text-buffer/content-change-records
+#[test]
+fn scenario_typing_and_undo_are_recorded() {
+    let mut d = recording("ab");
+    cursors(&mut d, &[(0, 1)]);
+    d.type_text("x");
+    assert!(d.undo());
+    let b = d.take_content_changes();
+    assert_eq!(b.len(), 2);
+    assert_eq!(b[0].edits, [(Range::new(p(0, 1), p(0, 1)), "x".to_owned())]);
+    assert_eq!(b[0].buffer_after.text(), "axb");
+    assert_eq!(b[1].edits, [(Range::new(p(0, 1), p(0, 2)), String::new())]);
+    assert_eq!(b[1].buffer_after.text(), "ab");
+}
+
+// spec: text-buffer/content-change-records
+#[test]
+fn scenario_multi_cursor_batch() {
+    let mut d = recording("ab\ncd");
+    cursors(&mut d, &[(0, 0), (1, 0)]);
+    d.type_text("z");
+    let b = d.take_content_changes();
+    assert_eq!(b.len(), 1);
+    assert_eq!(
+        b[0].edits,
+        [
+            (Range::new(p(0, 0), p(0, 0)), "z".to_owned()),
+            (Range::new(p(1, 0), p(1, 0)), "z".to_owned()),
+        ]
+    );
+}
+
+// spec: text-buffer/content-change-records
+#[test]
+fn scenario_off_by_default() {
+    let mut d = doc("ab");
+    cursors(&mut d, &[(0, 1)]);
+    d.type_text("x");
+    assert!(d.take_content_changes().is_empty());
+    d.enable_content_changes();
+    d.disable_content_changes();
+    d.type_text("y");
+    assert!(d.take_content_changes().is_empty());
+}

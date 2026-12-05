@@ -14,8 +14,10 @@ use crate::scroll::{ScrollParams, ScrollState};
 use crate::view_model::ViewModel;
 use crate::wrap::{WrapConfig, WrapTuning, WrappedViewModel};
 use nuce_render::{Fonts, Scene};
+use nuce_syntax::{ColorTheme, LanguageId, Registry, RegistryHandle, TokenizedDocument};
 use nuce_text::{Document, Selection};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 /// The result of painting a frame.
@@ -51,6 +53,24 @@ pub struct Editor {
     pub(crate) goto_saved: Option<crate::commands::GotoSaved>,
     /// What the editor last wrote to the clipboard, with its copy metadata.
     pub(crate) clipboard_meta: Option<nuce_text::ClipboardData>,
+    /// The color theme: the source of `colors` and of token colors and font styles.
+    pub(crate) theme: ColorTheme,
+    /// The document's tokens, when its language has a grammar (see [`Self::set_language`]).
+    pub(crate) tokens: Option<TokenizedDocument>,
+    /// The waker handed to word wrap and the tokenizer: wakes the host at most once per frame.
+    pub(crate) waker: crate::wrap::Waker,
+    /// A wake was sent and no frame has been painted since.
+    pub(crate) wake_pending: Arc<AtomicBool>,
+}
+
+/// Wraps `inner` so that it fires once and then stays quiet until `pending` is cleared (by the
+/// next paint). Workers can post about 500 batches a second; the host needs one wake per frame.
+fn coalescing(inner: crate::wrap::Waker, pending: Arc<AtomicBool>) -> crate::wrap::Waker {
+    Arc::new(move || {
+        if !pending.swap(true, Ordering::AcqRel) {
+            inner();
+        }
+    })
 }
 
 fn provisional_metrics(options: &EditorOptions) -> FontMetrics {
@@ -63,6 +83,24 @@ impl Editor {
     #[must_use]
     pub fn new(doc: Document, options: EditorOptions) -> Self {
         Self::with_waker(doc, options, Arc::new(|| {}))
+    }
+
+    /// Like [`Self::new`] with an explicit color theme (the default is `Dark 2026`).
+    #[must_use]
+    pub fn with_theme(doc: Document, options: EditorOptions, theme: ColorTheme) -> Self {
+        Self::with_parts(doc, options, Arc::new(|| {}), WrapTuning::default(), theme)
+    }
+
+    /// Like [`Self::with_waker`] with an explicit (shared, already loaded) color theme, so an
+    /// application loads its theme once instead of once per editor.
+    #[must_use]
+    pub fn with_theme_and_waker(
+        doc: Document,
+        options: EditorOptions,
+        waker: crate::wrap::Waker,
+        theme: ColorTheme,
+    ) -> Self {
+        Self::with_parts(doc, options, waker, WrapTuning::default(), theme)
     }
 
     /// Like [`Self::new`], with a callback that wakes the UI loop when background word wrap
@@ -82,10 +120,25 @@ impl Editor {
         waker: crate::wrap::Waker,
         tuning: WrapTuning,
     ) -> Self {
+        Self::with_parts(doc, options, waker, tuning, ColorTheme::default())
+    }
+
+    /// Everything the other constructors take.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_parts(
+        doc: Document,
+        options: EditorOptions,
+        waker: crate::wrap::Waker,
+        tuning: WrapTuning,
+        theme: ColorTheme,
+    ) -> Self {
+        let wake_pending = Arc::new(AtomicBool::new(false));
+        let waker = coalescing(waker, wake_pending.clone());
         let metrics = provisional_metrics(&options);
         let layout = LayoutInfo::compute(&options, &metrics, 0.0, 0.0, doc.buffer().line_count());
         let cfg = wrap_config(&options, &layout);
-        let view = WrappedViewModel::new(doc.buffer(), cfg, tuning, waker);
+        let view = WrappedViewModel::new(doc.buffer(), cfg, tuning, waker.clone());
         let scroll = ScrollState::new(
             ScrollParams::from_options(&options),
             metrics.line_height,
@@ -101,7 +154,7 @@ impl Editor {
             measured_scale: None,
             baseline_offset: 0.0,
             layout,
-            colors: EditorColors::dark_modern(),
+            colors: EditorColors::from_theme(&theme),
             size: (0.0, 0.0),
             scale: 1.0,
             focused: false,
@@ -113,6 +166,10 @@ impl Editor {
             input: crate::input::InputState::default(),
             goto_saved: None,
             clipboard_meta: None,
+            theme,
+            tokens: None,
+            waker,
+            wake_pending,
         };
         editor.relayout();
         editor
@@ -194,6 +251,90 @@ impl Editor {
     #[must_use]
     pub fn shaped_model_lines(&self) -> Vec<u32> {
         self.cache.model_lines()
+    }
+
+    #[must_use]
+    pub fn theme(&self) -> &ColorTheme {
+        &self.theme
+    }
+
+    // --- syntax highlighting ---
+
+    /// Starts tokenizing the document as `language` with the process-wide grammar registry and
+    /// a worker thread. Returns whether tokens will be produced: a language without a grammar
+    /// (`plaintext`) or a document over the size limits stays unhighlighted for good.
+    ///
+    /// The registry's theme is set to this editor's, so token colors match it. In M1 every
+    /// editor that shares a registry must use the same theme (the registry holds one).
+    pub fn set_language(&mut self, language: &LanguageId) -> bool {
+        self.set_language_with(
+            Registry::builtin(),
+            language,
+            nuce_syntax::WorkerMode::Thread,
+        )
+    }
+
+    /// Like [`Self::set_language`] over `registry`, with the tokenizer running as `mode`
+    /// (`WorkerMode::Manual` for deterministic tests: step it through
+    /// [`Self::tokenizer_mut`]).
+    pub fn set_language_with(
+        &mut self,
+        registry: impl Into<RegistryHandle>,
+        language: &LanguageId,
+        mode: nuce_syntax::WorkerMode,
+    ) -> bool {
+        let registry = registry.into();
+        // A no-op when the registry already has this theme.
+        registry
+            .get()
+            .set_theme_named(self.theme.id(), self.theme.provider());
+        self.tokens = TokenizedDocument::open(
+            registry,
+            language,
+            self.doc.buffer(),
+            self.waker.clone(),
+            mode,
+        );
+        // Record edits only when someone replays them (a plaintext or too large document would
+        // otherwise queue rope snapshots forever).
+        if self.tokens.is_some() {
+            self.doc.enable_content_changes();
+            let _ = self.doc.take_content_changes();
+        } else {
+            self.doc.disable_content_changes();
+        }
+        self.cache.clear();
+        self.tokens.is_some()
+    }
+
+    /// The tokenizer, when the document has one.
+    #[must_use]
+    pub fn tokenizer(&self) -> Option<&TokenizedDocument> {
+        self.tokens.as_ref()
+    }
+
+    pub fn tokenizer_mut(&mut self) -> Option<&mut TokenizedDocument> {
+        self.tokens.as_mut()
+    }
+
+    /// Hands the tokenizer the content changes made since the last call, one batch at a time.
+    pub(crate) fn forward_content_changes(&mut self) {
+        let Some(tokens) = self.tokens.as_mut() else {
+            // Nobody replays them: never let a queue build up.
+            let _ = self.doc.take_content_changes();
+            return;
+        };
+        for batch in self.doc.take_content_changes() {
+            tokens.accept_edit(&batch.buffer_after, &batch.edits);
+        }
+    }
+
+    /// How many lines have been shaped since the editor was created (a color-only change never
+    /// adds to it).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn shape_count(&self) -> u64 {
+        self.cache.shape_count()
     }
 
     // --- state the painter reads ---
@@ -315,6 +456,12 @@ impl Editor {
     pub fn paint(&mut self, fonts: &mut Fonts, now: Instant) -> PaintResult {
         self.ensure_metrics(fonts);
         self.sync_blink(now);
+        // Clear before polling: a worker that posts after this point wakes the host again.
+        self.wake_pending.store(false, Ordering::Release);
+        self.forward_content_changes();
+        if let Some(tokens) = self.tokens.as_mut() {
+            tokens.poll();
+        }
         self.relayout();
         let buf = self.doc.buffer();
         let update = self.view.prepare_frame(
@@ -326,6 +473,20 @@ impl Editor {
         self.scroll
             .set_view_line_count(self.view.view_line_count(buf));
         self.scroll.set_top(update.scroll_top);
+        if let Some(tokens) = self.tokens.as_mut() {
+            let count = self.view.view_line_count(buf);
+            let visible = crate::view_model::visible_view_lines(
+                self.scroll.top(),
+                self.layout.height,
+                self.metrics.line_height,
+                count,
+            );
+            if !visible.is_empty() {
+                let first = self.view.view_line_span(buf, visible.start).0;
+                let last = self.view.view_line_span(buf, visible.end - 1).0;
+                tokens.set_viewport(first..last + 1);
+            }
+        }
         let scene = paint::build_scene(PaintParams {
             fonts,
             doc: &self.doc,
@@ -343,6 +504,8 @@ impl Editor {
             goto: &self.goto,
             cache: &mut self.cache,
             baseline_offset: self.baseline_offset,
+            tokens: self.tokens.as_ref(),
+            theme: &self.theme,
         });
         PaintResult {
             scene,

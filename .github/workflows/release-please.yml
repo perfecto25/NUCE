@@ -77,6 +77,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
+      # nuce-syntax's `onig` (default-features = false: no bindgen/libclang) compiles the bundled
+      # Oniguruma C sources in onig_sys's build.rs with the `cc` crate, which picks the target's C
+      # compiler: gcc on the native linux x64/arm64 runners, clang on macOS (the x86_64 build on
+      # the arm64 runner gets `-arch x86_64` from cc), cl.exe on windows-latest (preinstalled
+      # Visual Studio). No extra packages are needed.
       - name: Build
         shell: bash
         run: cargo build --release --locked -p nuce --target ${{ matrix.target }}
@@ -87,7 +92,15 @@ jobs:
           mkdir "$name"
           bin="target/${{ matrix.target }}/release/nuce"
           [ -f "$bin.exe" ] && bin="$bin.exe"
-          cp "$bin" LICENSE* NOTICE* README* CHANGELOG.md "$name"/ 2>/dev/null || cp "$bin" "$name"/
+          cp "$bin" "$name"/
+          # The vendored grammars carry MIT/BSD/Apache/TextMate license obligations: NOTICE, LICENSE
+          # and the full license texts ship next to the binary. A missing file fails the job.
+          cp LICENSE NOTICE "$name"/
+          mkdir "$name/licenses"
+          cp -R crates/nuce-assets/data/licenses/. "$name/licenses/"
+          for f in README.md CHANGELOG.md; do
+            if [ -f "$f" ]; then cp "$f" "$name"/; fi
+          done
           if [ "${{ matrix.ext }}" = "zip" ]; then
             7z a "$name.zip" "$name" >/dev/null
           else

@@ -1,0 +1,682 @@
+[
+ {
+  "scopeName": "documentation.injection.js.jsx",
+  "file": "documentation.injection.js.jsx.json",
+  "source": "https://github.com/microsoft/TypeScript-TmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "documentation.injection.ts",
+  "file": "documentation.injection.ts.json",
+  "source": "https://github.com/microsoft/TypeScript-TmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "markdown.math.block",
+  "file": "markdown.math.block.json",
+  "source": "https://github.com/James-Yu/LaTeX-Workshop",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2016 James Yu",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "markdown.math.codeblock",
+  "file": "markdown.math.codeblock.json",
+  "source": "https://github.com/James-Yu/LaTeX-Workshop",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2016 James Yu",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "markdown.math.inline",
+  "file": "markdown.math.inline.json",
+  "source": "https://github.com/James-Yu/LaTeX-Workshop",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2016 James Yu",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.asp.vb.net",
+  "file": "source.asp.vb.net.json",
+  "source": "https://github.com/textmate/asp.vb.net.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-asp.vb.net.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.batchfile",
+  "file": "source.batchfile.json",
+  "source": "https://github.com/mmims/language-batchfile",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2021 Michael Mims",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.c",
+  "file": "source.c.json",
+  "source": "https://github.com/jeff-hykin/better-c-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2019 Jeff Hykin",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.c.platform",
+  "file": "source.c.platform.json",
+  "source": "https://github.com/textmate/c.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-c.tmbundle authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.clojure",
+  "file": "source.clojure.json",
+  "source": "https://github.com/atom/language-clojure",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014 GitHub Inc.",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.coffee",
+  "file": "source.coffee.json",
+  "source": "https://github.com/atom/language-coffee-script",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014 GitHub Inc.",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.cpp",
+  "file": "source.cpp.json",
+  "source": "https://github.com/jeff-hykin/better-cpp-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2019 Jeff Hykin",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.cpp.embedded.latex",
+  "file": "source.cpp.embedded.latex.json",
+  "source": "https://github.com/jlelong/vscode-latex-basics",
+  "license": "MIT",
+  "copyright": "Copyright (c) vscode-latex-basics authors",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.cpp.embedded.macro",
+  "file": "source.cpp.embedded.macro.json",
+  "source": "https://github.com/jeff-hykin/better-cpp-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2019 Jeff Hykin",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.cs",
+  "file": "source.cs.json",
+  "source": "https://github.com/dotnet/csharp-tmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2016 .NET Foundation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.css",
+  "file": "source.css.json",
+  "source": "https://github.com/microsoft/vscode-css",
+  "license": "MIT License",
+  "copyright": "Copyright (c) Microsoft Corporation.",
+  "license_file": "licenses/mit-license.txt"
+ },
+ {
+  "scopeName": "source.css.less",
+  "file": "source.css.less.json",
+  "source": "https://github.com/radium-v/Better-Less",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2017 John Kreitlow",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.css.scss",
+  "file": "source.css.scss.json",
+  "source": "https://github.com/atom/language-sass",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014 GitHub Inc.",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.cuda-cpp",
+  "file": "source.cuda-cpp.json",
+  "source": "https://github.com/NVIDIA/cuda-cpp-grammar",
+  "license": "MIT",
+  "copyright": "Copyright 2021 NVIDIA Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.dart",
+  "file": "source.dart.json",
+  "source": "https://github.com/dart-lang/dart-syntax-highlight",
+  "license": "BSD",
+  "copyright": "Copyright 2020, the Dart project authors.",
+  "license_file": "licenses/bsd.txt"
+ },
+ {
+  "scopeName": "source.diff",
+  "file": "source.diff.json",
+  "source": "https://github.com/textmate/diff.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-diff.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.dockerfile",
+  "file": "source.dockerfile.json",
+  "source": "https://github.com/moby/moby",
+  "license": "Apache-2.0",
+  "copyright": "Copyright 2013-2018 Docker, Inc.",
+  "license_file": "licenses/apache-2-0.txt"
+ },
+ {
+  "scopeName": "source.dotenv",
+  "file": "source.dotenv.json",
+  "source": "https://github.com/dotenv-org/dotenv-vscode",
+  "license": "MIT License",
+  "copyright": "Copyright (c) 2022 Scott Motte",
+  "license_file": "licenses/mit-license.txt"
+ },
+ {
+  "scopeName": "source.fsharp",
+  "file": "source.fsharp.json",
+  "source": "https://github.com/ionide/ionide-fsgrammar",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2015 Krzysztof Cieslak",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.go",
+  "file": "source.go.json",
+  "source": "https://github.com/worlpaker/go-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2023 Furkan Ozalp",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.groovy",
+  "file": "source.groovy.json",
+  "source": "https://github.com/textmate/groovy.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-groovy.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.hlsl",
+  "file": "source.hlsl.json",
+  "source": "https://github.com/tgjones/shaders-tmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2017 Tim Jones",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.ignore",
+  "file": "source.ignore.json",
+  "source": "https://github.com/microsoft/vscode",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.ini",
+  "file": "source.ini.json",
+  "source": "https://github.com/textmate/ini.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-ini.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.java",
+  "file": "source.java.json",
+  "source": "https://github.com/redhat-developer/vscode-java",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014 GitHub Inc.",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.js",
+  "file": "source.js.json",
+  "source": "https://github.com/microsoft/TypeScript-TmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.js.jsx",
+  "file": "source.js.jsx.json",
+  "source": "https://github.com/microsoft/TypeScript-TmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.js.regexp",
+  "file": "source.js.regexp.json",
+  "source": "https://github.com/textmate/javascript.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-javascript.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.json",
+  "file": "source.json.json",
+  "source": "https://github.com/microsoft/vscode-JSON.tmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2015 simonzack, zertosh, benvie",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.json.comments",
+  "file": "source.json.comments.json",
+  "source": "https://github.com/microsoft/vscode-JSON.tmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2015 simonzack, zertosh, benvie",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.json.comments.snippets",
+  "file": "source.json.comments.snippets.json",
+  "source": "https://github.com/jeff-hykin/better-snippet-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2019 Jeff Hykin",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.json.lines",
+  "file": "source.json.lines.json",
+  "source": "https://github.com/microsoft/vscode-JSON.tmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2015 simonzack, zertosh, benvie",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.julia",
+  "file": "source.julia.json",
+  "source": "https://github.com/JuliaEditorSupport/atom-language-julia",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2015 JuliaEditorSupport and contributors",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.lua",
+  "file": "source.lua.json",
+  "source": "https://github.com/sumneko/lua.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) sumneko-lua.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.makefile",
+  "file": "source.makefile.json",
+  "source": "https://github.com/fadeevab/make.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-make.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.objc",
+  "file": "source.objc.json",
+  "source": "https://github.com/jeff-hykin/better-objc-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2019 Jeff Hykin",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.objcpp",
+  "file": "source.objcpp.json",
+  "source": "https://github.com/jeff-hykin/better-objcpp-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2019 Jeff Hykin",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.perl",
+  "file": "source.perl.json",
+  "source": "https://github.com/textmate/perl.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-perl.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.perl.6",
+  "file": "source.perl.6.json",
+  "source": "https://github.com/textmate/perl.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-perl.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "source.php",
+  "file": "source.php.json",
+  "source": "https://github.com/KapitanOczywisty/language-php",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014 GitHub Inc.",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.powershell",
+  "file": "source.powershell.json",
+  "source": "https://github.com/PowerShell/EditorSyntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.python",
+  "file": "source.python.json",
+  "source": "https://github.com/MagicStack/MagicPython",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2015-present MagicStack Inc.  http://magic.io",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.r",
+  "file": "source.r.json",
+  "source": "https://github.com/REditorSupport/vscode-R-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2025 REditorSupport",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.regexp.python",
+  "file": "source.regexp.python.json",
+  "source": "https://github.com/MagicStack/MagicPython",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2015-present MagicStack Inc.  http://magic.io",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.rst",
+  "file": "source.rst.json",
+  "source": "https://github.com/trond-snekvik/vscode-rst",
+  "license": "MIT",
+  "copyright": "Copyright 2021 Trond Snekvik",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.ruby",
+  "file": "source.ruby.json",
+  "source": "https://github.com/Shopify/ruby-lsp",
+  "license": "MIT License",
+  "copyright": "Copyright (c) 2022-present, Shopify Inc.",
+  "license_file": "licenses/mit-license.txt"
+ },
+ {
+  "scopeName": "source.rust",
+  "file": "source.rust.json",
+  "source": "https://github.com/dustypomerleau/rust-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2020 Dustin Pomerleau",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.sassdoc",
+  "file": "source.sassdoc.json",
+  "source": "https://github.com/atom/language-sass",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014 GitHub Inc.",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.shaderlab",
+  "file": "source.shaderlab.json",
+  "source": "https://github.com/tgjones/shaders-tmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2017 Tim Jones",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.shell",
+  "file": "source.shell.json",
+  "source": "https://github.com/jeff-hykin/better-shell-syntax",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2019 Jeff Hykin",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.sql",
+  "file": "source.sql.json",
+  "source": "https://github.com/microsoft/vscode-mssql",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.swift",
+  "file": "source.swift.json",
+  "source": "https://github.com/jtbandes/swift-tmlanguage",
+  "license": "MIT",
+  "copyright": "Copyright 2023 Jacob Bandes-Storch",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.ts",
+  "file": "source.ts.json",
+  "source": "https://github.com/microsoft/TypeScript-TmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.tsx",
+  "file": "source.tsx.json",
+  "source": "https://github.com/microsoft/TypeScript-TmLanguage",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.yaml",
+  "file": "source.yaml.json",
+  "source": "https://github.com/RedCMD/YAML-Syntax-Highlighter",
+  "license": "MIT",
+  "copyright": "Copyright 2024 RedCMD",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.yaml.1.0",
+  "file": "source.yaml.1.0.json",
+  "source": "https://github.com/RedCMD/YAML-Syntax-Highlighter",
+  "license": "MIT",
+  "copyright": "Copyright 2024 RedCMD",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.yaml.1.1",
+  "file": "source.yaml.1.1.json",
+  "source": "https://github.com/RedCMD/YAML-Syntax-Highlighter",
+  "license": "MIT",
+  "copyright": "Copyright 2024 RedCMD",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.yaml.1.2",
+  "file": "source.yaml.1.2.json",
+  "source": "https://github.com/RedCMD/YAML-Syntax-Highlighter",
+  "license": "MIT",
+  "copyright": "Copyright 2024 RedCMD",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.yaml.1.3",
+  "file": "source.yaml.1.3.json",
+  "source": "https://github.com/RedCMD/YAML-Syntax-Highlighter",
+  "license": "MIT",
+  "copyright": "Copyright 2024 RedCMD",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "source.yaml.embedded",
+  "file": "source.yaml.embedded.json",
+  "source": "https://github.com/RedCMD/YAML-Syntax-Highlighter",
+  "license": "MIT",
+  "copyright": "Copyright 2024 RedCMD",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.bibtex",
+  "file": "text.bibtex.json",
+  "source": "https://github.com/jlelong/vscode-latex-basics",
+  "license": "MIT",
+  "copyright": "Copyright (c) vscode-latex-basics authors",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.git-commit",
+  "file": "text.git-commit.json",
+  "source": "https://github.com/walles/git-commit-message-plus",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2023 Johan Walles <johan.walles@gmail.com>",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.git-rebase",
+  "file": "text.git-rebase.json",
+  "source": "https://github.com/textmate/git.tmbundle",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2008 Tim Harper",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.html.basic",
+  "file": "text.html.basic.json",
+  "source": "https://github.com/textmate/html.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-html.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "text.html.cshtml",
+  "file": "text.html.cshtml.json",
+  "source": "https://github.com/dotnet/roslyn",
+  "license": "MIT",
+  "copyright": "Copyright (c) .NET Foundation and Contributors",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.html.derivative",
+  "file": "text.html.derivative.json",
+  "source": "https://github.com/textmate/html.tmbundle",
+  "license": "TextMate Bundle License",
+  "copyright": "Copyright (c) textmate-html.tmbundle project authors",
+  "license_file": "licenses/textmate-bundle-license.txt"
+ },
+ {
+  "scopeName": "text.html.handlebars",
+  "file": "text.html.handlebars.json",
+  "source": "https://github.com/daaain/Handlebars",
+  "license": "MIT",
+  "copyright": "Copyright (c) daaain/Handlebars project authors",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.html.markdown",
+  "file": "text.html.markdown.json",
+  "source": "https://github.com/microsoft/vscode-markdown-tm-grammar",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft 2018",
+  "license_file": "licenses/mit.txt",
+  "derived_from": [
+   {
+    "source": "https://github.com/textmate/markdown.tmbundle",
+    "license": "TextMate Bundle License",
+    "copyright": "Copyright (c) markdown.tmbundle authors",
+    "license_file": "licenses/textmate-bundle-license.txt"
+   }
+  ]
+ },
+ {
+  "scopeName": "text.html.markdown.math",
+  "file": "text.html.markdown.math.json",
+  "source": "https://github.com/James-Yu/LaTeX-Workshop",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2016 James Yu",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.html.markdown.prompt",
+  "file": "text.html.markdown.prompt.json",
+  "source": "https://github.com/microsoft/vscode",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.html.php",
+  "file": "text.html.php.json",
+  "source": "https://github.com/KapitanOczywisty/language-php",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014 GitHub Inc.",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.log",
+  "file": "text.log.json",
+  "source": "https://github.com/emilast/vscode-logfile-highlighter",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2015 emilast",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.pug",
+  "file": "text.pug.json",
+  "source": "https://github.com/davidrios/pug-tmbundle",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2016 David Rios",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.searchResult",
+  "file": "text.searchResult.json",
+  "source": "https://github.com/microsoft/vscode",
+  "license": "MIT",
+  "copyright": "Copyright (c) Microsoft Corporation",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.tex",
+  "file": "text.tex.json",
+  "source": "https://github.com/jlelong/vscode-latex-basics",
+  "license": "MIT",
+  "copyright": "Copyright (c) vscode-latex-basics authors",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.tex.latex",
+  "file": "text.tex.latex.json",
+  "source": "https://github.com/jlelong/vscode-latex-basics",
+  "license": "MIT",
+  "copyright": "Copyright (c) vscode-latex-basics authors",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.tex.markdown_latex_combined",
+  "file": "text.tex.markdown_latex_combined.json",
+  "source": "https://github.com/jlelong/vscode-latex-basics",
+  "license": "MIT",
+  "copyright": "Copyright (c) vscode-latex-basics authors",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.xml",
+  "file": "text.xml.json",
+  "source": "https://github.com/atom/language-xml",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014 GitHub Inc.",
+  "license_file": "licenses/mit.txt"
+ },
+ {
+  "scopeName": "text.xml.xsl",
+  "file": "text.xml.xsl.json",
+  "source": "https://github.com/atom/language-xml",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014 GitHub Inc.",
+  "license_file": "licenses/mit.txt"
+ }
+]

@@ -54,6 +54,60 @@ pub fn editor(
     e
 }
 
+/// Like [`editor`] with a color theme by label (for example `Dark Modern`).
+pub fn editor_themed(
+    text: &str,
+    options: EditorOptions,
+    size: (f64, f64),
+    scale: f64,
+    fonts: &mut Fonts,
+    theme: &str,
+) -> Editor {
+    let theme = nuce_syntax::ColorTheme::load(theme).expect("built-in theme");
+    let mut e = Editor::with_theme(Document::from_text(text, Eol::Lf), options, theme);
+    e.set_size(size.0, size.1, scale);
+    e.set_focus(true);
+    let _ = e.paint(fonts, std::time::Instant::now());
+    e
+}
+
+/// A focused editor tokenizing `text` as `language` with the worker in manual mode, painted once
+/// (so the viewport is known) and, when `complete`, stepped until every line has tokens.
+pub fn syntax_editor(
+    text: &str,
+    language: &str,
+    options: EditorOptions,
+    size: (f64, f64),
+    fonts: &mut Fonts,
+    complete: bool,
+) -> Editor {
+    let registry = Arc::new(nuce_syntax::Registry::new(vec![Arc::new(
+        nuce_syntax::BuiltinSource,
+    )]));
+    let mut e = Editor::new(Document::from_text(text, Eol::Lf), options);
+    e.set_language_with(
+        registry,
+        &nuce_syntax::LanguageId::new(language),
+        nuce_syntax::WorkerMode::Manual,
+    );
+    e.set_size(size.0, size.1, 1.0);
+    e.set_focus(true);
+    let _ = e.paint(fonts, std::time::Instant::now());
+    if complete {
+        finish_tokenizing(&mut e, fonts);
+    }
+    e
+}
+
+/// Steps the manual tokenizer to completion and paints once so its results are applied.
+pub fn finish_tokenizing(e: &mut Editor, fonts: &mut Fonts) {
+    while e
+        .tokenizer_mut()
+        .is_some_and(nuce_syntax::TokenizedDocument::run_worker_step)
+    {}
+    let _ = e.paint(fonts, std::time::Instant::now());
+}
+
 // --- scene inspection ---
 
 #[derive(Debug, Clone, Copy)]
@@ -125,6 +179,8 @@ pub struct T {
     pub color: Color,
 }
 
+/// The text items of the scene. A styled run (the editor draws each line as one) is reported
+/// with the color of its first span.
 pub fn texts(scene: &Scene) -> Vec<T> {
     scene
         .commands()
@@ -141,6 +197,49 @@ pub fn texts(scene: &Scene) -> Vec<T> {
                 text: text.clone(),
                 color: style.color,
             }),
+            Item::StyledText {
+                x,
+                baseline,
+                text,
+                spans,
+                ..
+            } => Some(T {
+                x: f64::from(*x),
+                baseline: f64::from(*baseline),
+                text: text.clone(),
+                color: spans.first()?.1.color,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `(x, baseline, text, spans)` of a styled run.
+pub type StyledRun = (
+    f64,
+    f64,
+    String,
+    Vec<(std::ops::Range<usize>, nuce_render::SpanStyle)>,
+);
+
+/// The styled runs of the scene: `(x, baseline, text, spans)`.
+pub fn styled_runs(scene: &Scene) -> Vec<StyledRun> {
+    scene
+        .commands()
+        .iter()
+        .filter_map(|i| match i {
+            Item::StyledText {
+                x,
+                baseline,
+                text,
+                spans,
+                ..
+            } => Some((
+                f64::from(*x),
+                f64::from(*baseline),
+                text.clone(),
+                spans.clone(),
+            )),
             _ => None,
         })
         .collect()

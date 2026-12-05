@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nuce-platform", "crates/nuce-render", "crates/nuce-text", "crates/nuce-editor", "apps/nuce"]
+members = ["crates/nuce-platform", "crates/nuce-render", "crates/nuce-text", "crates/nuce-editor", "crates/nuce-assets", "crates/nuce-syntax", "apps/nuce"]
 
 [workspace.package]
 version = "0.2.0"
@@ -16,9 +16,12 @@ cosmic-text = { version = "0.19", default-features = false, features = ["std", "
 png = "0.18"
 raw-window-handle = "0.6"
 lexopt = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 unicode-segmentation = "1"
 libloading = "0.8"
+onig = { version = "6.5", default-features = false }
 core-text = "22"
 windows = "0.62"
 pollster = "1.0"
@@ -38,4 +41,7 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = true
+opt-level = 3
+
+[profile.dev.package.onig_sys]
 opt-level = 3

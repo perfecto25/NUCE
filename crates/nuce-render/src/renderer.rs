@@ -5,19 +5,20 @@
 //! non-sRGB twin of the surface format; the stored bytes are sRGB-encoded either way.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytemuck::{Pod, Zeroable};
-use cosmic_text::{CacheKey, SwashContent};
+use cosmic_text::{CacheKey, LayoutGlyph, SwashContent};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::atlas::{Atlas, Entry};
 use crate::codicon;
 use crate::error::RenderError;
-use crate::fonts::{FontLoader, Fonts, Waker};
+use crate::fonts::{FaceRun, FontLoader, Fonts, Waker, face_runs_into};
 use crate::gpu::{AdapterKind, Gpu, GpuOptions, GpuTimings, timed};
-use crate::scene::{Color, Item, Scene};
+use crate::scene::{Color, Item, Scene, SpanStyle};
 use crate::surface::{Acquire, FormatChoice, SurfaceState, choose_format, classify};
 
 /// Renderer construction options.
@@ -244,6 +245,7 @@ pub struct Renderer {
     bind_groups: Option<BindGroups>,
     /// Instance lists reused across frames to avoid reallocating them.
     instances: Instances,
+    styled_scratch: StyledScratch,
     fonts: Option<FontSlot>,
     waker: Option<Waker>,
     frames: u64,
@@ -312,6 +314,119 @@ const COLOR_ATLAS_MAX: u32 = 4096;
 #[allow(clippy::cast_possible_truncation)] // coordinates are far below i32 range
 fn snap(v: f32) -> f32 {
     v.round()
+}
+
+/// The style covering byte `at` of a styled run, if a span does.
+fn span_index_at(spans: &[(Range<usize>, SpanStyle)], at: usize) -> Option<usize> {
+    let i = spans.partition_point(|(r, _)| r.end <= at);
+    spans.get(i).filter(|(r, _)| r.start <= at).map(|_| i)
+}
+
+/// Buffers reused by every styled run drawn, so a frame allocates nothing per run.
+#[derive(Default)]
+struct StyledScratch {
+    faces: Vec<FaceRun>,
+    extents: Vec<Option<DecorationExtent>>,
+}
+
+/// Underline/strikethrough extent of one span: horizontal range plus the first glyph, whose
+/// face provides the metrics.
+struct DecorationExtent {
+    x0: f32,
+    x1: f32,
+    glyph: LayoutGlyph,
+}
+
+impl Renderer {
+    #[allow(clippy::too_many_arguments)] // one call site; splitting would only add indirection
+    fn draw_styled(
+        &mut self,
+        inst: &mut Instances,
+        s: f32,
+        origin: (f32, f32),
+        text: &str,
+        family: &str,
+        size: f32,
+        spans: &[(Range<usize>, SpanStyle)],
+    ) {
+        let mut scratch = std::mem::take(&mut self.styled_scratch);
+        face_runs_into(text, spans, &mut scratch.faces);
+        let shaped = self
+            .fonts()
+            .shape_faces(text, family, size * s, &scratch.faces);
+        let pending = self.fonts().discovery_running();
+        let (ox, oy) = (origin.0 * s, snap(origin.1 * s));
+        let fallback = spans.first().map(|(_, st)| SpanStyle::new(st.color));
+        let decorated = spans.iter().any(|(_, st)| st.underline || st.strikethrough);
+        let extents = &mut scratch.extents;
+        extents.clear();
+        if decorated {
+            extents.resize_with(spans.len(), || None);
+        }
+        for line in &shaped.lines {
+            for g in &line.glyphs {
+                let idx = span_index_at(spans, g.start);
+                if decorated
+                    && let Some(i) = idx
+                    && (spans[i].1.underline || spans[i].1.strikethrough)
+                {
+                    let (gx0, gx1) = (g.x, g.x + g.w);
+                    match &mut extents[i] {
+                        Some(e) => {
+                            e.x0 = e.x0.min(gx0);
+                            e.x1 = e.x1.max(gx1);
+                        }
+                        slot @ None => {
+                            *slot = Some(DecorationExtent {
+                                x0: gx0,
+                                x1: gx1,
+                                glyph: g.clone(),
+                            });
+                        }
+                    }
+                }
+                if g.glyph_id == 0 && pending {
+                    continue;
+                }
+                let Some(style) = idx.map(|i| spans[i].1).or(fallback) else {
+                    continue;
+                };
+                let pg = g.physical((ox, oy + line.baseline), 1.0);
+                let Some((kind, e)) = self.glyph_entry(pg.cache_key) else {
+                    continue;
+                };
+                #[allow(clippy::cast_precision_loss)] // pixel coordinates
+                let (gx, gy) = ((pg.x + e.left) as f32, (pg.y - e.top) as f32);
+                inst.glyph(kind, e, gx, gy, style.color);
+            }
+            for (i, ext) in extents.iter_mut().enumerate() {
+                let Some(ext) = ext.take() else { continue };
+                let style = spans[i].1;
+                let m = self.fonts().decoration_metrics(&ext.glyph, size * s);
+                let (x0, x1) = (snap(ox + ext.x0), snap(ox + ext.x1));
+                if x1 <= x0 {
+                    continue;
+                }
+                let thickness = snap(m.thickness).max(1.0);
+                let base = oy + line.baseline;
+                let mut line_at = |top: f32| {
+                    inst.quad(QuadInstance {
+                        rect: [x0, snap(top), x1 - x0, thickness],
+                        fill: style.color.to_array(),
+                        border: [0; 4],
+                        border_width: 0.0,
+                    });
+                };
+                if style.underline {
+                    line_at(base - m.underline_top);
+                }
+                if style.strikethrough {
+                    line_at(base - m.x_height / 2.0 - thickness / 2.0);
+                }
+            }
+        }
+        self.styled_scratch = scratch;
+    }
 }
 
 impl Renderer {
@@ -476,6 +591,7 @@ impl Renderer {
             atlas_full_logged: false,
             bind_groups: None,
             instances: Instances::default(),
+            styled_scratch: StyledScratch::default(),
             fonts: Some(FontSlot::Loading(Box::new(fonts))),
             waker: options.waker,
             frames: 0,
@@ -770,6 +886,22 @@ impl Renderer {
                         }
                     }
                 }
+                Item::StyledText {
+                    x,
+                    baseline,
+                    text,
+                    family,
+                    size: text_size,
+                    spans,
+                } => self.draw_styled(
+                    &mut inst,
+                    s,
+                    (*x, *baseline),
+                    text,
+                    family,
+                    *text_size,
+                    spans,
+                ),
                 Item::Icon {
                     code_point,
                     bounds,

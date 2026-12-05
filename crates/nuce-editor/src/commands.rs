@@ -11,7 +11,7 @@ use crate::editor::Editor;
 use crate::goto_line::{GotoState, parse_position};
 use crate::input::{ClipboardRequest, Response};
 use crate::options::WordWrap;
-use crate::paint::{self, shaped_view_line};
+use crate::paint::{self, Syntax, shaped_view_line};
 use crate::view_model::ViewModel;
 use crate::wrap::LineChange;
 use nuce_platform::input::{Key, KeyEvent, Modifiers, NamedKey};
@@ -130,6 +130,7 @@ impl Editor {
             self.view.reset(self.doc.buffer());
         }
         f(&mut self.doc);
+        self.forward_content_changes();
         let edits = self.doc.take_line_edits();
         let buf = self.doc.buffer();
         for e in edits {
@@ -190,6 +191,10 @@ impl Editor {
             self.scale,
             (&family, px),
             view_pos.line,
+            self.tokens.as_ref().map(|tokens| Syntax {
+                tokens,
+                theme: &self.theme,
+            }),
         );
         let indent_x = f64::from(indent) * self.metrics.space_width;
         if self.options.word_wrap == WordWrap::Off {

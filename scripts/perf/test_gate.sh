@@ -9,8 +9,11 @@ trap 'rm -rf "$tmp"' EXIT
 failures=0
 tb_stub_file=""
 ep_stub_file=""
+sp_stub_file=""
 # defaults of the editor-view measurements; cases override them before calling stub
 large_runs="40 41 42"
+ts_runs="40 41 42"
+counters_extra=""
 f_cpu=50
 blink=10
 unf=0
@@ -31,7 +34,20 @@ large_app_ms_runs="$large_runs"
 focus_cpu_ms=$f_cpu
 blink_frames=$blink
 unfocused_frames=$unf
+ts_app_ms_runs="$ts_runs"
 STUB
+    if [[ -n "$counters_extra" ]]; then
+        # a counters build output where $counters_extra replaces the zero line of that counter
+        {
+            echo 'startup_counters="'
+            for c in syntax_grammar_parses syntax_regex_compiles syntax_tokenizer_threads syntax_tokenize_calls \
+                syntax_language_registries asset_grammar_lookups asset_language_configuration_lookups \
+                asset_theme_lookups asset_index_lookups; do
+                if [[ "$counters_extra" == "$c="* ]]; then echo "$counters_extra"; else echo "$c=0"; fi
+            done
+            echo '"'
+        } >>"$tmp/stub.env"
+    fi
 }
 
 # run_gate: sets $rc, $summary (step-summary file text) and $err (stderr)
@@ -41,6 +57,7 @@ run_gate() {
     GITHUB_STEP_SUMMARY="$tmp/summary.md" PERF_GATE_STUB="$tmp/stub.env" \
         PERF_GATE_TB_STUB="$tb_stub_file" PERF_GATE_TB_STUB_RC="${tb_stub_rc:-0}" \
         PERF_GATE_EP_STUB="$ep_stub_file" PERF_GATE_EP_STUB_RC="${ep_stub_rc:-0}" \
+        PERF_GATE_SP_STUB="$sp_stub_file" PERF_GATE_SP_STUB_RC="${sp_stub_rc:-0}" \
         "$gate" >"$tmp/stdout" 2>"$tmp/stderr" || rc=$?
     summary="$(cat "$tmp/summary.md")"
     err="$(cat "$tmp/stderr")"
@@ -354,6 +371,108 @@ run_gate
 check "unfocused: 1 frame in 2 s fails" \
     "$(((rc == 1)) && contains "$err" "unfocused idle frames 1 > 0 frames budget" && echo 0 || echo 1)"
 unf=0
+
+# spec: performance/lazy-syntax-loading-at-startup
+ts_runs="40 41 42"
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "TypeScript file startup: median 41 ms passes and is in the table; counters are listed" \
+    "$(((rc == 0)) && contains "$summary" "| app_ms with a TypeScript file argument (median of 3) | 41 ms | < 60 ms |" \
+        && contains "$summary" "| startup counter syntax_grammar_parses | 0 | 0 | yes | pass |" \
+        && contains "$summary" "| startup counter asset_theme_lookups | 0 | - |" && echo 0 || echo 1)"
+
+# spec: performance/lazy-syntax-loading-at-startup
+ts_runs="70 75 80"
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "TypeScript file startup: median 75 ms fails and reports the measured median" \
+    "$(((rc == 1)) && contains "$err" "app_ms median with a TypeScript file 75 ms > 60 ms budget" && echo 0 || echo 1)"
+ts_runs="40 41 42"
+
+# spec: performance/lazy-syntax-loading-at-startup
+counters_extra="syntax_grammar_parses=1"
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "startup counters: a grammar parse at empty startup fails the gate" \
+    "$(((rc == 1)) && contains "$err" "startup counter syntax_grammar_parses 1 > 0" && echo 0 || echo 1)"
+
+# spec: performance/lazy-syntax-loading-at-startup
+counters_extra="asset_theme_lookups=4"
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+run_gate
+check "startup counters: theme lookups are reported, not enforced" \
+    "$(((rc == 0)) && contains "$summary" "| startup counter asset_theme_lookups | 4 | - |" && echo 0 || echo 1)"
+counters_extra=""
+
+# sp_stub <colored_middle_median_us> <retokenize_median_us> <token_heap_bytes>: syntax benchmark output
+sp_stub() {
+    cat >"$tmp/sp.out" <<SP
+sp_colored_top_median_us=17752
+sp_colored_top_max_us=20902
+sp_colored_middle_median_us=$1
+sp_colored_middle_max_us=26356
+sp_retokenize_median_us=$2
+sp_retokenize_max_us=1243
+sp_edit_frame_median_us=583
+sp_edit_frame_max_us=1241
+sp_full_ms=2445
+sp_full_frames=2042
+sp_full_frame_max_us=1406
+sp_token_heap_bytes=$3
+sp_token_store_bytes=4039304
+SP
+    sp_stub_file="$tmp/sp.out"
+}
+
+# spec: performance/time-to-colored-viewport
+# spec: performance/retokenization-latency
+# spec: performance/background-tokenization-throughput-and-memory
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+sp_stub 20940 593 7619485
+run_gate
+check "syntax benchmark: values within budget pass and each is listed with its budget" \
+    "$(((rc == 0)) && contains "$summary" "| sp_colored_middle_median_us | 20940 us | < 100000 us |" \
+        && contains "$summary" "| sp_full_ms | 2445 ms | < 5000 ms |" \
+        && contains "$summary" "| sp_token_heap_bytes | 7619485 bytes | < 25165824 bytes |" && echo 0 || echo 1)"
+
+# spec: performance/background-tokenization-throughput-and-memory
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+sp_stub 20940 593 7619485
+run_gate
+check "syntax benchmark: unbudgeted sp_ values are listed as report-only rows" \
+    "$(((rc == 0)) && contains "$summary" "| sp_colored_middle_max_us | 26356 | - | no (report only) | reported |" \
+        && contains "$summary" "| sp_full_frames | 2042 | - | no (report only) | reported |" \
+        && contains "$summary" "| sp_token_store_bytes | 4039304 | - | no (report only) | reported |" \
+        && ! contains "$summary" "| sp_full_ms | 2445 | - |" && echo 0 || echo 1)"
+
+# spec: performance/time-to-colored-viewport
+# spec: performance/retokenization-latency
+# spec: performance/background-tokenization-throughput-and-memory
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+sp_stub 100000 16000 30000000
+run_gate
+check "syntax benchmark: every exceeded budget fails and is named" \
+    "$(((rc == 1)) && contains "$err" "sp_colored_middle_median_us 100000 us ≥ 100000 us budget" \
+        && contains "$err" "sp_retokenize_median_us 16000 us ≥ 16000 us budget" \
+        && contains "$err" "sp_token_heap_bytes 30000000 bytes > 25165824 bytes budget" && echo 0 || echo 1)"
+
+# spec: performance/background-tokenization-throughput-and-memory
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+sp_stub 20940 593 7619485
+sed -i '/^sp_full_ms=/d' "$tmp/sp.out"
+run_gate
+check "syntax benchmark: a missing metric aborts the gate" \
+    "$(((rc == 2)) && contains "$err" "did not report sp_full_ms" && echo 0 || echo 1)"
+
+# spec: performance/background-tokenization-throughput-and-memory
+stub software "40 41 42" "120 130 140" "$GOOD_RSS" 10
+sp_stub 20940 593 7619485
+sp_stub_rc=101
+run_gate
+check "syntax benchmark: values pass but the benchmark exited non-zero -> the gate fails" \
+    "$(((rc == 2)) && contains "$err" "syntax benchmark failed (exit status 101)" && echo 0 || echo 1)"
+sp_stub_rc=0
+sp_stub_file=""
 
 if ((failures)); then
     echo "$failures check(s) failed" >&2

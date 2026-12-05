@@ -9,7 +9,7 @@
 
 mod common;
 
-use nuce_render::{Color, Image, Rect, Scene, TextStyle, codicon};
+use nuce_render::{Color, Image, Rect, Scene, SpanStyle, TextStyle, codicon};
 
 const BG: Color = Color::hex(0x1F1F1F);
 const FG: Color = Color::hex(0xCCCCCC);
@@ -251,4 +251,137 @@ fn hidpi_output_is_re_rasterized_not_resampled() {
         differing > 200,
         "2.0 output looks like a resampled 1.0 image ({differing} differing pixels)"
     );
+}
+
+/// Golden styled scene: regular, bold, italic, bold italic, underline and strikethrough in the
+/// vendored fonts at 14 px (Noto Sans Mono has no italic, so its italic falls back to regular).
+#[allow(clippy::too_many_lines)] // one declarative scene
+fn styled_scene() -> Scene {
+    let plain = SpanStyle::new(FG);
+    let bold = SpanStyle {
+        bold: true,
+        ..plain
+    };
+    let italic = SpanStyle {
+        italic: true,
+        ..plain
+    };
+    let both = SpanStyle {
+        bold: true,
+        italic: true,
+        ..plain
+    };
+    let under = SpanStyle {
+        underline: true,
+        color: Color::hex(0x4EC9B0),
+        ..plain
+    };
+    let strike = SpanStyle {
+        strikethrough: true,
+        color: Color::hex(0xCE9178),
+        ..plain
+    };
+    let all = SpanStyle {
+        bold: true,
+        italic: true,
+        underline: true,
+        strikethrough: true,
+        color: Color::hex(0xDCDCAA),
+    };
+    let mut scene = Scene::new(BG);
+    let sans = "Regular Bold Italic BoldItalic";
+    scene.styled_text(
+        8.0,
+        20.0,
+        sans,
+        common::SANS,
+        14.0,
+        &[
+            (0..8, plain),
+            (8..13, bold),
+            (13..20, italic),
+            (20..30, both),
+        ],
+    );
+    let mono = "regular bold italic both";
+    scene.styled_text(
+        8.0,
+        44.0,
+        mono,
+        common::MONO,
+        14.0,
+        &[
+            (0..8, plain),
+            (8..13, bold),
+            (13..20, italic),
+            (20..24, both),
+        ],
+    );
+    let deco = "plain under strike all";
+    scene.styled_text(
+        8.0,
+        68.0,
+        deco,
+        common::SANS,
+        14.0,
+        &[
+            (0..6, plain),
+            (6..12, under),
+            (12..19, strike),
+            (19..22, all),
+        ],
+    );
+    let code = "let x = \"hi\";";
+    scene.styled_text(
+        8.0,
+        92.0,
+        code,
+        common::MONO,
+        14.0,
+        &[
+            (
+                0..3,
+                SpanStyle {
+                    color: Color::hex(0x569CD6),
+                    ..plain
+                },
+            ),
+            (3..8, plain),
+            (
+                8..12,
+                SpanStyle {
+                    color: Color::hex(0xCE9178),
+                    ..plain
+                },
+            ),
+            (12..13, plain),
+        ],
+    );
+    scene
+}
+
+const STYLED_LOGICAL: (u32, u32) = (240, 104);
+
+// spec: rendering/styled-text-runs
+#[test]
+fn golden_styled_text_scale_1_0() {
+    let Some(mut r) = common::software_renderer(common::styled_golden_fonts()) else {
+        return;
+    };
+    let img = r
+        .render_offscreen(&styled_scene(), physical(STYLED_LOGICAL, 1.0), 1.0)
+        .unwrap();
+    compare("styled_text_1_0", &img);
+}
+
+// spec: rendering/styled-text-runs
+#[test]
+fn golden_styled_text_scale_2_0() {
+    let Some(mut r) = common::software_renderer(common::styled_golden_fonts()) else {
+        return;
+    };
+    let img = r
+        .render_offscreen(&styled_scene(), physical(STYLED_LOGICAL, 2.0), 2.0)
+        .unwrap();
+    compare("styled_text_2_0", &img);
 }

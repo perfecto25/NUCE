@@ -15,11 +15,23 @@ nuce-platform = { path = "../../crates/nuce-platform" }
 nuce-render = { path = "../../crates/nuce-render" }
 nuce-editor = { path = "../../crates/nuce-editor" }
 nuce-text = { path = "../../crates/nuce-text" }
+nuce-syntax = { path = "../../crates/nuce-syntax" }
+nuce-assets = { path = "../../crates/nuce-assets", optional = true }
+
+[features]
+# Test builds only: `--measure-startup` also prints the syntax and asset counters
+# (`scripts/perf/gate.sh`, `performance/lazy-syntax-loading-at-startup`).
+counters = ["nuce-syntax/counters", "dep:nuce-assets", "nuce-assets/counters"]
 
 # Process CPU time (CLOCK_PROCESS_CPUTIME_ID) for the exec-to-main offset of --measure-startup.
 # Already in the tree through winit; no new code is compiled.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+# The startup laziness test reads the counters.
+nuce-syntax = { path = "../../crates/nuce-syntax", features = ["counters"] }
+nuce-assets = { path = "../../crates/nuce-assets", features = ["counters"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb.workspace = true

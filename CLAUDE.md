@@ -42,7 +42,7 @@ Full plan: [docs/plan-m1.md](docs/plan-m1.md)
 | Crate | Responsibility |
 |---|---|
 | `nuce-text` | rope buffer (ropey), edits, multi-cursor, undo/redo, EOL/encoding |
-| `nuce-syntax` | TextMate tokenizer (onig), incremental per-line state, theme scope→color |
+| `nuce-syntax` | TextMate tokenizer (onig), language identification, color themes, background tokenizer worker with per-line token store |
 | `nuce-render` | wgpu, quad/glyph batching, glyph atlas, cosmic-text + swash |
 | `nuce-ui` | retained widget tree, taffy layout, input/focus/IME, accesskit |
 | `nuce-platform` | winit, clipboard, fs + watcher, dirs |
@@ -51,7 +51,7 @@ Full plan: [docs/plan-m1.md](docs/plan-m1.md)
 | `nuce-config` | layered JSONC settings (default ← user ← workspace), live reload |
 | `nuce-editor` | editor view widget (viewport render, gutter, cursors, find/replace) |
 | `nuce-workbench` | activity bar, side bar/Explorer, editor groups/tabs, status bar, quick input |
-| `nuce-assets` | vendored VSCodium data (keybindings, settings, themes, grammars, codicons) |
+| `nuce-assets` | vendored VS Code data embedded with `include_bytes!` and handed out lazily (grammars, language data, language configurations, themes; keybindings/settings/codicons later). Regenerate with `tools/import-vscodium` |
 | `nuce-bus` | serializable async message bus between services (future ext-host bridge) |
 | `apps/nuce` | the binary: wiring, CLI, startup sequencing |
 

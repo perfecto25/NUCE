@@ -187,6 +187,13 @@ impl TextBuffer {
         self.rope.len_bytes()
     }
 
+    /// Text length in UTF-16 code units, line breaks included (CRLF counts 2, an astral
+    /// character 2). O(1): the rope caches it.
+    #[must_use]
+    pub fn len_utf16(&self) -> usize {
+        self.rope.len_utf16_cu()
+    }
+
     /// Number of lines; at least 1, and a trailing line break yields an empty last line.
     #[must_use]
     pub fn line_count(&self) -> u32 {
@@ -223,6 +230,22 @@ impl TextBuffer {
         let start = self.rope.line_to_byte(l);
         let end = start + self.line_content_len(line);
         Cow::from(self.rope.byte_slice(start..end))
+    }
+
+    /// At most the first `max_chars` characters of `line` (without its EOL), without
+    /// materializing the rest of the line.
+    #[must_use]
+    pub fn line_head(&self, line: u32, max_chars: usize) -> String {
+        if line > self.last_line() {
+            return String::new();
+        }
+        let start = self.rope.line_to_byte(line as usize);
+        let end = start + self.line_content_len(line);
+        self.rope
+            .byte_slice(start..end)
+            .chars()
+            .take(max_chars)
+            .collect()
     }
 
     /// The visible width of `line`'s leading whitespace (a tab advances to the next multiple of
@@ -467,6 +490,39 @@ mod tests {
 
     fn p(l: u32, c: u32) -> Position {
         Position::new(l, c)
+    }
+
+    #[test]
+    fn line_head_out_of_range_is_empty() {
+        assert_eq!(buf("ab\ncd").line_head(2, 10), "");
+        assert_eq!(buf("").line_head(5, 10), "");
+    }
+
+    #[test]
+    fn line_head_caps_on_chars() {
+        let b = buf("éé😀é\nx");
+        assert_eq!(b.line_head(0, 3), "éé😀");
+        assert_eq!(b.line_head(0, 100), "éé😀é");
+        assert_eq!(b.line_head(0, 0), "");
+    }
+
+    #[test]
+    fn line_head_excludes_eol() {
+        let lf = buf("ab\ncd");
+        assert_eq!(lf.line_head(0, 10), "ab");
+        let crlf = TextBuffer::from_text("ab\r\ncd", Eol::CrLf);
+        assert_eq!(crlf.line_head(0, 10), "ab");
+        assert_eq!(crlf.line_head(1, 10), "cd");
+    }
+
+    #[test]
+    fn len_utf16_counts_code_units() {
+        assert_eq!(buf("").len_utf16(), 0);
+        assert_eq!(buf("ab\ncd").len_utf16(), 5);
+        assert_eq!(buf("é").len_utf16(), 1);
+        assert_eq!(buf("a😀").len_utf16(), 3);
+        let crlf = TextBuffer::from_text("a\nb", Eol::CrLf);
+        assert_eq!(crlf.len_utf16(), 4);
     }
 
     // spec: text-buffer/line-and-position-addressing
